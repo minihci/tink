@@ -3,7 +3,7 @@ module github.com/minihci/tink
 go 1.26.9
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/google/go-containerregistry v0.22.1
 	github.com/lxc/incus/v7 v7.6.0
 	github.com/robfig/cron/v3 v3.0.1
