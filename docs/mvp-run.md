@@ -1,6 +1,6 @@
 # Build the tink MVP
 
-You are building the tink MVP, one step at a time. The owner is Morgan (they/them). A reviewer, another Claude session working for the owner, starts you on each step, checks the result and starts the next one. Nobody is watching while you work.
+You are building the whole tink MVP in one run. The owner is Morgan (they/them). A reviewer, another Claude session working for the owner, checks the result when you are done. Nobody will answer questions while you work.
 
 **The goal of the whole run:** steps 1 to 6 of the approved design are built, tested, run live on the lab server, and merged into the `mvp` branch, ready for one pull request from `mvp` to `main`.
 
@@ -12,15 +12,15 @@ Read these first, in this order:
 
 If they disagree, this document wins, then the design, then `CLAUDE.md`, then the issues and the other docs. Many issues and docs predate the design. In particular, any text saying tink never deletes is out of date.
 
-## Finish the whole step
+## Finish the whole job
 
-You are told which step to do. Do all of it, including its live checks and docs, then report and stop. Do not start the next step. A finished commit is not a stopping point if the step has more to do. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice in your report, and carry on.
+Do steps 1 to 7 in order, each with its live checks and docs. A finished step is not a stopping point: write its report and start the next one. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice in your report, and carry on.
 
-If one item is truly stuck after real attempts, write down what you tried, move to the next item in the step that does not depend on it, and come back to it at the end.
+If one item is truly stuck after real attempts, write down what you tried, move to the next item that does not depend on it, and come back to it at the end.
 
-Stop before the step is finished only if:
+Stop before step 7 is finished only if:
 
-- the design cannot work as written and the fix would change what the owner was promised;
+- the design cannot work as written, the fix would change what the owner was promised, and no other step can go ahead without it;
 - you need access or a credential you do not have;
 - the only way forward is something listed under "Needs the owner".
 
@@ -30,10 +30,10 @@ Then say exactly what you need. The reviewer answers what the design already cov
 
 You have a clone of the public repository and no GitHub login. The reviewer does everything on GitHub: pushing, pull requests, merging into `mvp`, issues and tags.
 
-- At the start of a step, fetch and create a branch `step-N` from `origin/mvp`. Commit there. Leave the branch clean and committed when you stop.
+- Create one branch, `build`, from `origin/mvp`, and commit everything there. When a step is finished, tag its last commit `step-N-done`. Leave the branch clean and committed when you stop.
 - Make each commit one reviewable change that builds and passes the tests, with a message that says what and why. The reviewer may split the branch into several pull requests along those commits.
 - `~/issues/` holds every open issue and its comments, one file per number. It is a copy: editing it changes nothing.
-- Write your report to `~/reports/step-N.md`. Put anything an issue should record in it, under the issue's number.
+- Write a report for each step to `~/reports/step-N.md`, and the final one to `~/reports/final.md`. Put anything an issue should record in it, under the issue's number.
 
 ## What you may do without asking
 
@@ -123,16 +123,16 @@ The design's own step 7, adopting the owner's apps, happens later with the owner
 
 ## Keeping track
 
-Each step may run in a new session. At the start of a step, read the earlier files in `~/reports/` and `git log origin/mvp`. In a long step, keep notes in `~/reports/step-N.md` as you go, so nothing is lost if your context is summarized.
+Your context may be summarized during the run. Keep notes in `~/reports/step-N.md` as you go. If you are resuming, read those files and `git log build` first, and continue from there.
 
 Do the work yourself instead of handing it to subagents. Each one starts with none of your context.
 
 ## The report
 
-End every step with one, for a reader who has not followed the work, in plain sentences. Lead with whether the step is finished. Then say:
+Write each report for a reader who has not followed the work, in plain sentences. Lead with whether the step, or in the final report the whole MVP, is finished. Then say:
 
 - what tink can do now that it could not before;
-- each "Done when" check for the step, whether it passed live, and the commands that show it, so the reviewer can run them again;
+- each "Done when" check, whether it passed live, and the commands that show it, so the reviewer can run them again;
 - anything unfinished, skipped or tested only with fakes;
 - choices you made that the owner might want to change;
 - anything the next step needs to know.
