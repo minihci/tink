@@ -19,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/backuprun"
 	"github.com/minihci/tink/internal/daemon"
 	"github.com/minihci/tink/internal/dockerrun"
@@ -527,7 +528,7 @@ func newDaemonCmd() *cobra.Command {
 
 	daemonCmd.AddCommand(newDaemonRunCmd())
 	daemonCmd.AddCommand(newDaemonEnqueueCmd(), newDaemonJobsCmd(), newDaemonCancelCmd(), newDaemonAuthzCmd())
-	daemonCmd.AddCommand(newDaemonPauseCmd(), newDaemonResumeCmd())
+	daemonCmd.AddCommand(newDaemonPauseCmd(), newDaemonResumeCmd(), newDaemonTestAlertsCmd())
 	return daemonCmd
 }
 
@@ -537,7 +538,7 @@ func newDaemonRunCmd() *cobra.Command {
 	var jobsDir, timezone string
 	var statusInstance, statusVolume, statusPool, statusProject string
 	var statusHeartbeat time.Duration
-	var driftFlag string
+	var driftFlag, alertsFile string
 
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -557,6 +558,10 @@ setting, device, profile list or firewall rule that has differed for two minutes
 started again (five attempts). A setting that needs a restart is put back only while the instance is stopped. The daemon never deletes, stops or
 creates anything, leaves alone what tink itself is working on, and "tink daemon pause --for 1h" has it put nothing back for a while. --drift report
 compares and reports only; --drift off does neither.
+
+When the alerts file names a webhook, the daemon posts one message to it when a copy starts failing or a declared object cannot be put back, and one
+when that is right again; when it names a heartbeat address, the daemon asks for it every few minutes while it runs and can write its status ("tink
+helper alerts set" writes the file; --alerts says where it is). The addresses are never logged.
 
 Each worker is isolated: one that crashes is logged and restarted, and does not stop the others.
 
@@ -606,6 +611,12 @@ its own host.`,
 					Zone:      zone,
 					Remotes:   helper.ConfiguredRemotes,
 				}
+				if alertsFile == "" {
+					alertsFile = defaultAlertsFile()
+				}
+				if alertsFile != "" {
+					ro.Status.Alerts = &alert.Notifier{Path: alertsFile}
+				}
 				// this process is the helper: a missing remote is fixed from outside it, not with a CLI that is not in the container
 				incusapi.SetRemoteAdvice("this is the tink helper, which has no incus CLI: from a machine that manages the host, make a trust token on that server (`incus config trust add helper -q`) and run `tink helper remote add %s --token-file -`")
 				if jobsDir != "" {
@@ -645,6 +656,7 @@ its own host.`,
 	cmd.Flags().StringVar(&statusInstance, "status-instance", "", "publish a status document on this instance's own config instead (user.tink.outcome.helper.status): the way helpers installed before the status volume do; not with --status-volume")
 	cmd.Flags().StringVar(&statusProject, "status-project", "", "the project of --status-volume, or of --status-instance (default: the connection's own)")
 	cmd.Flags().StringVar(&driftFlag, "drift", "correct", "what to do about an object a stack owns that differs from what was applied to it: correct (report it, and put it back after two minutes), report (report it only) or off (do not compare)")
+	cmd.Flags().StringVar(&alertsFile, "alerts", "", "the alerts file, which names the webhook and the heartbeat address (default: "+alert.FileName+" beside the Incus client configuration; a file that is not there is no alerts)")
 	cmd.Flags().DurationVar(&statusHeartbeat, "status-heartbeat", helper.DefaultHeartbeat, "how often the status document is written when nothing in it has changed")
 	return cmd
 }

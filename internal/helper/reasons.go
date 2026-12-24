@@ -35,4 +35,7 @@ const (
 	ReasonJobFailed = "a job failed"
 	// ReasonDraining is a helper that is not starting new work.
 	ReasonDraining = "the helper is draining"
+	// ReasonAlertsNotGettingOut is a daemon that has a message it cannot deliver, a heartbeat address that does not answer, or an alerts file it cannot use:
+	// whoever relies on being told would not be.
+	ReasonAlertsNotGettingOut = "alerts are not getting out"
 )

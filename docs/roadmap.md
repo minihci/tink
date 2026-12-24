@@ -24,7 +24,7 @@ The work, in order. A step is done when its checks in the design pass on a dispo
 | 3 | Delete what a stack no longer declares, after showing the list; data kept by default; a plan honest enough to script ([ownership.md](ownership.md#removing-what-is-no-longer-declared)) | built |
 | 4 | Correct drift: the helper puts back what the last apply recorded, starts a stopped instance again, and can be paused ([drift.md](drift.md)) | built; run live on Incus 7.8 with `authz: narrow` (L-2026-12-24) |
 | 5 | `tink run` writes the stack file for what it made ([docker-to-tink.md](docker-to-tink.md#the-file-it-leaves)); `plan apply` fails an instance that exits at once | built; run live on Incus 7.8 (L-2026-12-24) |
-| 6 | A message when a copy fails or drift cannot be corrected, a heartbeat, and a helper upgrade that cannot leave the server without a helper | not built |
+| 6 | A message when a copy fails or drift cannot be corrected, a heartbeat ([alerts.md](alerts.md)), and a helper upgrade that cannot leave the server without a helper ([helper.md](helper.md#upgrading-it)) | built; run live on Incus 7.8 (L-2026-12-24) |
 | 7 | The owner's own apps adopted, with the owner present | |
 
 ### Not in the MVP

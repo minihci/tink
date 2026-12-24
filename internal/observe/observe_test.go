@@ -260,3 +260,38 @@ func TestAStoredEventListKeepsOnlyTheFixedWordsAndIsBounded(t *testing.T) {
 		}
 	}
 }
+
+// Passed says whether a pass over a kind has ended: before that, the kind's absence from States is "not looked yet", not "gone".
+func TestPassedIsTrueOnlyAfterAPassOverTheKindHasEnded(t *testing.T) {
+	var c Clock
+	if c.Passed("declared") || c.Passed("backup") {
+		t.Fatal("a new clock has seen no pass")
+	}
+	c.Observe(Result{What: "declared", Resource: "instance/default/web", State: Failing, Reason: "r"}, time.Now())
+	if c.Passed("declared") {
+		t.Error("a result is not the end of a pass")
+	}
+	c.EndPass("declared")
+	if !c.Passed("declared") || c.Passed("backup") {
+		t.Errorf("declared %v, backup %v", c.Passed("declared"), c.Passed("backup"))
+	}
+	c.EndPass()
+	if !c.Passed("backup") {
+		t.Error("a pass over every kind is a pass over each")
+	}
+}
+
+// A problem is what somebody should hear about: failing, blocked, and a volume that is not copied.
+func TestProblemStates(t *testing.T) {
+	for _, c := range []struct {
+		what, state string
+		want        bool
+	}{
+		{WhatBackup, Failing, true}, {WhatBackup, Skipped, true}, {WhatDeclared, Blocked, true}, {WhatDeclared, Failing, true},
+		{WhatDeclared, Drifted, false}, {WhatDeclared, Converged, false}, {WhatDeclared, Skipped, false}, {"file", Skipped, false},
+	} {
+		if got := (Record{What: c.what, State: c.state}).Problem(); got != c.want {
+			t.Errorf("%s %s: problem = %v, want %v", c.what, c.state, got, c.want)
+		}
+	}
+}

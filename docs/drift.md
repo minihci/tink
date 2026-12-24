@@ -105,7 +105,7 @@ daemon: started instance/default/web again, 2026-12-24 07:06 UTC (4m ago)
 
 These lines are information: they are not changes and do not change `plan`'s exit status. `plan` repeats what the daemon did in the last day; `tink helper status` has the whole list. The daemon's own log names what differed, by key and device name, never by value.
 
-Nothing sends a message yet when the daemon cannot put something back. That is the design's section 6.
+When the daemon cannot put something back (`blocked` or `failing`), it sends one message to the helper's webhook, and one when it is right again; a `drifted` object is not a message ([alerts.md](alerts.md)).
 
 ## The daemon's mode
 

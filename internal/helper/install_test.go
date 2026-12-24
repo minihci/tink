@@ -187,6 +187,7 @@ func (h *fakeHost) GetInstanceConsoleLog(string, *incus.InstanceConsoleLogArgs) 
 
 func (h *fakeHost) DeleteInstanceFile(_, path string) error {
 	h.log = append(h.log, "delete file "+path)
+	delete(h.files, path)
 	return nil
 }
 

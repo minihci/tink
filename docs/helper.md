@@ -292,6 +292,19 @@ file removed (it lives on the data volume, so it would survive the replacement),
     and exits when started was taken out again, with its own error line shown, and the previous helper was running and not draining afterwards. The
     `--image` way back is on fakes only.
 
+## Being told
+
+The helper's daemon posts a message to a webhook when a copy fails or it cannot put a declared object back, and one when that is right again, and
+it asks for a heartbeat address every few minutes while it runs, so that a helper that has stopped is noticed. Neither is set after an install:
+
+```
+tink helper alerts set --webhook URL --heartbeat URL
+tink helper alerts test
+```
+
+The addresses are kept in a file on the helper's config volume (an upgrade keeps it) and are never printed, logged or put into the status document.
+See [alerts.md](alerts.md).
+
 ## Removing it
 
 ```
@@ -392,6 +405,7 @@ was read, **keeping every other key as it was**; if the volume changed in betwee
 | `last-job` | the newest finished job: `id`, `state`, `finished-at` |
 | `running-jobs`, `queued-jobs`, `draining` | the jobs in the job directory right now (left out when zero), and whether the helper is starting none (an upgrade waits for `running-jobs` to reach zero) |
 | `remotes` | the Incus servers the helper can reach by name: `host`, and any added with `tink helper remote add` (name, address, project; no credential). Absent from an older helper, which is why a missing list is not read as "none" |
+| `alerts` | whether a webhook and a heartbeat address are set (`webhook`, `heartbeat`), how many messages wait to be delivered (`undelivered`) and a fixed `reason` when alerts are not getting out. It holds **no address**; left out when neither is set ([alerts.md](alerts.md)) |
 
 It holds **no error text**. Errors from Incus and its drivers can echo credentials, so the reasons it gives for something Incus refused are fixed
 phrases, and the detail stays in the job's log.
@@ -414,7 +428,8 @@ was found and since when:
 A volume the helper will **not** copy (a policy of a protocol it does not read, one that does not parse, a pool it cannot list, a volume it cannot read) is a
 record with `what` `backup` and the state `skipped`, and it has a `since` like any other. A copy that has failed since its last success is one with the state
 `failing`. `tink helper status` and `Evaluate` read these, and health judges all of them ([health](#health-what-the-document-says)): a skipped volume, a failing copy and
-anything else that is `blocked` or `failing` each make the helper **degraded**. A `drifted` or `skipped` object does not: the daemon is doing what it should.
+anything else that is `blocked` or `failing` each make the helper **degraded**. A `drifted` or `skipped` object does not: the daemon is doing what it should. The same rule decides
+what the daemon sends a message about ([alerts.md](alerts.md)): a state degrades the helper exactly when it is a message.
 
 An object that is as applied has no record in the list, so the list stays short: only the comparison as a whole (`declared`, `converged`) says that the daemon is comparing. The states and reasons of `declared` are in [drift.md](drift.md#what-you-see).
 
@@ -478,7 +493,7 @@ instance for an older helper), and judges it from that and from the state of its
 | | |
 |---|---|
 | **healthy** (exit 0) | running, heard from recently, no volume skipped, no copy failing, nothing blocked or failing, and the last job did not fail |
-| **degraded** (exit 1) | running and heard from, but skipping a volume, failing a copy, something it keeps **blocked** or **failing**, the **last job failed**, draining, or saying nothing useful (no document yet, one it cannot read, one with no write time or heartbeat, or a status volume that cannot be read) |
+| **degraded** (exit 1) | running and heard from, but skipping a volume, failing a copy, something it keeps **blocked** or **failing**, the **last job failed**, draining, **alerts not getting out**, or saying nothing useful (no document yet, one it cannot read, one with no write time or heartbeat, or a status volume that cannot be read) |
 | **down** (exit 2) | the instance is stopped, there is no helper, it has been silent for more than **2.5 heartbeats**, or its certificate is not in the host's trust store |
 
 A last job that was `cancelled` is not a problem: a cancelled job was stopped on purpose. A last job that `failed` is
@@ -487,7 +502,7 @@ takes its place in the document and clears it. The duplicate line is harmless, b
 
 `--check` prints one line per helper and sets the exit status, so cron, a monitor or Home Assistant can poll it. Without `--check` it prints the
 details and exits 0 whatever it found (unless it could not look). The details list each finding that judged the helper, the pause when the daemon is under one (`paused: until ...`; a pause is not a health problem), then the volumes skipped (with since when) and the copies failing, then `states`: what the daemon keeps,
-each with its state, its reason and since when, and `events`: what it did lately, oldest first. `--json` prints everything.
+each with its state, its reason and since when, `events`: what it did lately, oldest first, and `alerts`: whether a webhook and a heartbeat address are set (never what they are). `--json` prints everything.
 
 ```
 $ tink helper status --check
@@ -532,6 +547,7 @@ The document holds no error text, so the detail adds no exposure that the docume
 | `a copy is failing` | warning | one for each copy that has failed since its last success |
 | `a reconcile is blocked` / `is failing` | warning | a state the document carries that is `blocked` or `failing` and is not a copy |
 | `a job failed` | warning | the last finished job failed |
+| `alerts are not getting out` | warning | a message is waiting to be delivered, the heartbeat address does not answer, or the alerts file cannot be used ([alerts.md](alerts.md#when-a-message-cannot-be-delivered)) |
 | `the helper is draining` | warning | an upgrade is in progress, or a drain was left behind |
 
 `tink helper status` prints each detail with its reason after it (`  - the copy of lib to nas is failing, 7 in a row [a copy is failing]`), `--check` joins the
@@ -539,7 +555,8 @@ details on one line, and `--json` prints the findings. `plan` raises one warning
 degraded" (or "down"). The backup hand-off is unchanged: it refuses a helper that is down, and takes one that is degraded.
 
 **"Down" is the one the helper cannot report for itself**, which is why it is judged from outside, from a document that is still on its volume
-after the helper has gone. Nothing here sends a notification: this is what a notifier would run. Nothing in tink does that yet.
+after the helper has gone. The daemon sends a message for the states that are a problem and asks for a heartbeat address while it runs
+([alerts.md](alerts.md)); a helper that is down is noticed by the heartbeat stopping, or by polling `--check` from another machine.
 
 **Under `--remote`.** It works from anywhere that can reach the server: it reads instance config, and the status volume's. `daemon run` itself accepts a remote (the
 helper runs as a client of its own host).

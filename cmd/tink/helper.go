@@ -29,7 +29,7 @@ func newHelperCmd() *cobra.Command {
 executor. It publishes what it is doing as a config key on a storage volume that its instance points at (older helpers: on the instance
 itself), and these commands read that back. See docs/helper.md.`,
 	}
-	cmd.AddCommand(newHelperInstallCmd(), newHelperUpgradeCmd(), newHelperRemoveCmd(), newHelperStatusCmd(), newHelperRemoteCmd(), newHelperJobsCmd(), newHelperLogCmd(), newHelperCancelCmd())
+	cmd.AddCommand(newHelperInstallCmd(), newHelperUpgradeCmd(), newHelperRemoveCmd(), newHelperStatusCmd(), newHelperRemoteCmd(), newHelperAlertsCmd(), newHelperJobsCmd(), newHelperLogCmd(), newHelperCancelCmd())
 	return cmd
 }
 
@@ -494,6 +494,7 @@ func printHelperDetails(out io.Writer, r helper.Report, now time.Time) {
 	default:
 		fmt.Fprintf(out, "  remotes:     %s\n", listOrNone(len(st.Remotes), func(i int) string { return st.Remotes[i].Name }))
 	}
+	fmt.Fprintf(out, "  alerts:      %s\n", alertsLine(st.Alerts))
 }
 
 func orDash(s string) string {

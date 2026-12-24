@@ -16,7 +16,7 @@ import (
 // A document that does not say when it was written, or how often, cannot be shown to be fresh, and must not read as healthy: that would hide a
 // helper that has stopped, whether the document came from another version, was edited by hand, or is damaged. There is no version logic here: the
 // rule is about what the document says, not about who wrote it. Then the volumes it will not copy, the copies that are failing, a derived file or the
-// dns records that are blocked or failing, a last job that failed, and a drain that was never ended.
+// dns records that are blocked or failing, a last job that failed, alerts that are not getting out, and a drain that was never ended.
 //
 // Two things the document carries are deliberately not a problem. A reconcile state of skipped means there is nothing to keep (no stamped file) or the
 // instance it is on is not running, which is noticed on its own, so it stays information. And a last job that was cancelled was stopped on purpose.
@@ -43,8 +43,8 @@ func JudgeStatus(st Status, now time.Time) (Health, []finding.Finding) {
 		fs = append(fs, finding.Warnf(ReasonCopyFailing, subjectOf(rec), "the copy of %s to %s is failing, %d in a row", rec.Resource, rec.Target, rec.Failures))
 	}
 	for _, rec := range st.States {
-		if rec.What == observe.WhatBackup {
-			continue
+		if rec.What == observe.WhatBackup && rec.State != observe.Blocked {
+			continue // said above; a blocked one (nothing reports one today) is said here, so that every state that is a problem is a finding
 		}
 		if reason := reconcileReason(rec); reason != "" {
 			fs = append(fs, finding.Warnf(reason, subjectOf(rec), "%s", reconcileLine(rec)))
@@ -52,6 +52,13 @@ func JudgeStatus(st Status, now time.Time) (Health, []finding.Finding) {
 	}
 	if j := st.LastJob; j != nil && j.State == string(jobs.Failed) {
 		fs = append(fs, finding.Warnf(ReasonJobFailed, "", "the last job (%s) failed%s", j.ID, ago(j.FinishedAt.Time, now)))
+	}
+	if a := st.Alerts; a != nil && a.Reason != "" {
+		detail := a.Reason
+		if a.Undelivered > 0 {
+			detail = fmt.Sprintf("%s (%d waiting; the daemon tries again every minute)", a.Reason, a.Undelivered)
+		}
+		fs = append(fs, finding.Warnf(ReasonAlertsNotGettingOut, "", "%s: see `tink helper alerts show` and `tink helper alerts test`", detail))
 	}
 	if st.Draining {
 		fs = append(fs, finding.Warnf(ReasonDraining, "", "draining: it is not starting new work (an upgrade is in progress, or one did not finish: remove /data/jobs/DRAIN)"))

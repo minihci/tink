@@ -286,7 +286,7 @@ func TestSeedingTriesAgainWhenTheStoredDocumentCannotBeReadYet(t *testing.T) {
 	}}
 	var live Live
 	var log strings.Builder
-	seedFromStored(context.Background(), &log, p, &live)
+	seedFromStored(context.Background(), &log, p, &live, nil)
 	if calls != 3 || log.Len() != 0 {
 		t.Fatalf("%d reads, log %q: want 3 reads and nothing said", calls, log.String())
 	}
@@ -302,14 +302,14 @@ func TestSeedingGivesUpAfterTheLastTryAndSaysSo(t *testing.T) {
 	p := &helper.Publisher{Read: func() (string, error) { calls++; return "", errors.New("the volume is not there") }}
 	var live Live
 	var log strings.Builder
-	seedFromStored(context.Background(), &log, p, &live)
+	seedFromStored(context.Background(), &log, p, &live, nil)
 	if calls != 3 || !strings.Contains(log.String(), "after 3 attempts") {
 		t.Errorf("%d reads, log %q", calls, log.String())
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	calls = 0
-	seedFromStored(ctx, &log, p, &live)
+	seedFromStored(ctx, &log, p, &live, nil)
 	if calls != 1 {
 		t.Errorf("a cancelled context must not keep trying: %d reads", calls)
 	}

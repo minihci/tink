@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/backupmeta"
 	"github.com/minihci/tink/internal/backuprun"
 	"github.com/minihci/tink/internal/helper"
@@ -167,6 +168,10 @@ type StatusOptions struct {
 	// skipped, nothing failing" about volumes nobody has looked at, which reads as healthy: a helper that cannot reach Incus at all (a
 	// revoked certificate, a proxy not up yet) must publish nothing, not a clean bill.
 	WaitForBackup bool
+	// Alerts, if set, is told the states each time the document was published, and sends a message when one of them becomes a problem or stops being one,
+	// and pings its heartbeat address (internal/alert). It runs after a publication that worked, so a ping means the daemon runs and could write its
+	// status; what it says about itself goes into the next document.
+	Alerts *alert.Notifier
 }
 
 func (o StatusOptions) interval() time.Duration {
@@ -186,6 +191,9 @@ func buildStatus(o StatusOptions, live *Live, started, now time.Time) helper.Sta
 		StartedAt:   instant.At(started),
 		States:      states,
 		Events:      events,
+	}
+	if o.Alerts != nil {
+		s.Alerts = o.Alerts.Status()
 	}
 	if until := live.paused(now); !until.IsZero() {
 		s.PausedUntil = instant.At(until)
@@ -249,10 +257,15 @@ func runStatus(ctx context.Context, out io.Writer, o StatusOptions, live *Live, 
 		now := time.Now()
 		state.begin()
 		defer state.end(func(format string, args ...any) { fmt.Fprintf(out, "tink daemon: "+format+"\n", args...) })
-		if _, err := o.Publisher.Publish(buildStatus(o, live, started, now)); err != nil {
+		st := buildStatus(o, live, started, now)
+		if _, err := o.Publisher.Publish(st); err != nil {
 			state.note("status", fmt.Sprintf("publishing the status document: %v", err), func(format string, args ...any) {
 				fmt.Fprintf(out, "tink daemon: "+format+"\n", args...)
 			})
+			return
+		}
+		if o.Alerts != nil {
+			o.Alerts.Observe(st.States, live.clock.Passed, now)
 		}
 	}
 	publish()

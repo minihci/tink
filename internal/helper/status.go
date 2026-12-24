@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/instant"
 	"github.com/minihci/tink/internal/observe"
 	"github.com/minihci/tink/internal/ownership"
@@ -84,6 +85,10 @@ type Status struct {
 	// to a remote backup target is made through one of these, so a policy naming a remote that is not here fails on every attempt.
 	// Nil means the helper did not say (an older one, or its configuration could not be read); an empty list says it has none.
 	Remotes []Remote `json:"remotes"`
+
+	// Alerts says whether the daemon has somewhere to send a message and an address to ping, and whether that works (alert.Status). It holds no address:
+	// both usually carry a token. Left out when neither is set.
+	Alerts *alert.Status `json:"alerts,omitempty"`
 }
 
 // Remote is one entry of the helper's Incus client configuration. It holds no credential: those are on the helper's config volume.

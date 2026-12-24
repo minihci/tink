@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/helper"
 )
 
@@ -57,7 +58,10 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 		if opts.Helper != nil {
 			opts.Helper.Live = live
 		}
-		seedFromStored(ctx, out, opts.Status.Publisher, live)
+		seedFromStored(ctx, out, opts.Status.Publisher, live, opts.Status.Alerts)
+		if a := opts.Status.Alerts; a != nil && a.Logf == nil {
+			a.Logf = func(format string, args ...any) { fmt.Fprintf(out, "tink daemon: "+format+"\n", args...) }
+		}
 	}
 	if h := opts.Helper; h != nil {
 		if h.Logf == nil {
@@ -97,8 +101,10 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 // new: the clock keeps a state's since when the first pass confirms it, and the list of what the daemon did carries on. It reads the key the publisher
 // writes, from where it writes it. The place it reads from may not be reachable yet (the helper's proxy to the host's API comes up a moment after its
 // process does), so a failed read is tried again a few times, seedRetryDelay apart, before giving up. A document that still cannot be read seeds nothing:
-// the clock starts empty, and there is no version handling to go wrong.
-func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, live *Live) {
+// the clock starts empty, and there is no version handling to go wrong. The alerts are seeded with the same states, so a restart does not send a message
+// about every standing problem again. With no document to read it does, and so it does when the document says a message was waiting to be delivered:
+// better twice than never.
+func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, live *Live, alerts *alert.Notifier) {
 	if p == nil {
 		return
 	}
@@ -107,6 +113,11 @@ func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, liv
 		var st helper.Status
 		if st, err = p.Load(); err == nil {
 			live.Seed(st)
+			if alerts != nil && (st.Alerts == nil || st.Alerts.Undelivered == 0) {
+				// What stood before the restart has been said already. Unless a message was still waiting then: it went with the daemon that held it,
+				// so nothing is taken as said, and whatever still stands is said (again, for most of it).
+				alerts.Seed(st.States)
+			}
 			return
 		}
 		if attempt < seedAttempts {

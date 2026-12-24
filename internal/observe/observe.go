@@ -142,6 +142,17 @@ type Clock struct {
 	cur  map[key]Record
 	seed map[key]Record
 	seen map[key]bool
+	// ended are the kinds of thing a pass has ended over since the clock was made (EndPass); endedAll is a pass over every kind
+	ended    map[string]bool
+	endedAll bool
+}
+
+// Passed reports whether a pass over this kind of thing has ended since the clock was made. Before that, States says nothing about the kind (a seeded
+// entry is not shown until it is confirmed), so a reader that compares one look with the next must not take "not there" for "gone".
+func (c *Clock) Passed(what string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.endedAll || c.ended[what]
 }
 
 // Observe records what a pass found at now and returns the state record for it. changed says this is a transition: the thing is new, or its state or
@@ -186,6 +197,15 @@ func (c *Clock) EndPass(whats ...string) {
 			}
 		}
 		return false
+	}
+	if len(whats) == 0 {
+		c.endedAll = true
+	}
+	for _, w := range whats {
+		if c.ended == nil {
+			c.ended = map[string]bool{}
+		}
+		c.ended[w] = true
 	}
 	for k := range c.cur {
 		if in(k.what) && !c.seen[k] {
@@ -240,6 +260,19 @@ func SortRecords(rs []Record) {
 		}
 		return a.Target < b.Target
 	})
+}
+
+// Problem says whether a state is one somebody should hear about: a thing the daemon keeps and cannot (failing, or blocked), or a volume that has a copy
+// policy and is not copied (a skipped backup). A converged or drifted state is not, and a skipped state of anything else means there was nothing to keep.
+// The helper's health and the daemon's alerts both ask this, so "degraded by a state" and "a message was sent" are about the same things.
+func (r Record) Problem() bool {
+	switch r.State {
+	case Failing, Blocked:
+		return true
+	case Skipped:
+		return r.What == WhatBackup
+	}
+	return false
 }
 
 // Name is a record, or a result's thing, as a line says it: "backup/lib -> nas".

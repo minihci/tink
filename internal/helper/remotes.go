@@ -173,7 +173,7 @@ func (in *Installer) runningHelper(project, name string) (Found, error) {
 		return Found{}, err
 	}
 	if target.State != "Running" {
-		return Found{}, fmt.Errorf("the helper %s is %s: its remotes are changed by running tink inside it, so start it first", target.Label(), strings.ToLower(target.State))
+		return Found{}, fmt.Errorf("the helper %s is %s: this is done inside it, so start it first", target.Label(), strings.ToLower(target.State))
 	}
 	return target, nil
 }
