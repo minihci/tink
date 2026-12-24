@@ -11,6 +11,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 
 	"github.com/minihci/tink/internal/resolve"
+	"github.com/minihci/tink/internal/secrets"
 )
 
 // recorder builds steps that only write down the order they were called in, and what each was handed, so the order of the passes is
@@ -342,4 +343,55 @@ func (l *traceLog) After(pass string, rs []resolve.Resource, notices []string) {
 	l.passes = append(l.passes, pass)
 	l.after[pass] = rs[0].Description
 	l.notices[pass] = strings.Join(notices, ",")
+}
+
+// `tink run` applies the file it has just written, whose secret references name values it was given on its command line and that no store holds yet.
+// A given value is used for its reference, the redactor is told it, and no store or identity is needed for it.
+func TestAGivenSecretValueNeedsNoStore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.yaml")
+	stack := "kind: instance\nname: app\nimage: local\nconfig:\n  environment.DB_PASSWORD: ${secret:app-db_password}\n"
+	if err := os.WriteFile(path, []byte(stack), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	red := secrets.NewRedactor()
+	out, err := expandSecrets(mustLoad(t, path), Request{Files: []string{path}, Redactor: red, Given: map[string]string{"app-db_password": "hunter2-hunter2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := out[0].Config["environment.DB_PASSWORD"]; got != "hunter2-hunter2" {
+		t.Errorf("the reference was expanded to %q", got)
+	}
+	if len(out[0].SecretProblems) != 0 || !out[0].SecretKeys["environment.DB_PASSWORD"] {
+		t.Errorf("problems %v, secret keys %v", out[0].SecretProblems, out[0].SecretKeys)
+	}
+	if red.Redact("x hunter2-hunter2 y") == "x hunter2-hunter2 y" {
+		t.Error("the redactor was not told the value")
+	}
+}
+
+// A reference that was not given still goes to the store, and is a problem when the store does not have it.
+func TestAReferenceThatWasNotGivenStillGoesToTheStore(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.yaml")
+	stack := "kind: instance\nname: app\nimage: local\nconfig:\n  environment.API_TOKEN: ${secret:other}\n"
+	if err := os.WriteFile(path, []byte(stack), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := expandSecrets(mustLoad(t, path), Request{Files: []string{path}, Given: map[string]string{"app-db_password": "x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out[0].SecretProblems) == 0 {
+		t.Errorf("a reference nobody can resolve must be a problem: %+v", out[0])
+	}
+}
+
+func mustLoad(t *testing.T, path string) []resolve.Resource {
+	t.Helper()
+	rs, err := resolve.LoadFiles([]string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rs
 }

@@ -1,9 +1,12 @@
 # `tink export`: from live objects back to a stack file
 
 `tink plan` and `tink plan apply` take a YAML stack to live Incus objects. `tink export` goes the other way: it reads live instances (with
-the project and storage volumes they use) and writes the stack YAML that describes them. It is the step that follows
-[`tink run`](../internal/dockerrun/DESIGN.md): `run` is the quick way to find a stack's shape without knowing Incus's device vocabulary, and the
-file `export` writes is what you keep and apply from then on.
+the project and storage volumes they use) and writes the stack YAML that describes them. It is for instances that exist and have no file:
+ones made by hand with `incus`, or with `tink run --no-file`.
+
+[`tink run`](docker-to-tink.md#the-file-it-leaves) writes its own file with this same code, so there is one way to turn an instance into a file. It
+asks for three things `export` does not do by default (`resolve.ExportOptions`): a `kind: stack` document first, named for the app; no document for
+the project; and its own header. It also takes back, by name, the secret values the file leaves out, to apply the file it has just written.
 
 ```
 tink export [--project P] [--offline] [--no-pin] INSTANCE...        # YAML on stdout, notes and the check on stderr

@@ -150,6 +150,7 @@ func buildVersion() string {
 
 func newRunCmd() *cobra.Command {
 	opts := dockerrun.DefaultOptions()
+	var noFile bool
 
 	cmd := &cobra.Command{
 		Use:   "run [flags] IMAGE [CMD...]",
@@ -166,6 +167,17 @@ translate to at all.
 Use --dry-run to compute and print the plan without creating or
 starting anything.
 
+A run that succeeds writes NAME.yaml in the current directory: the stack
+of that one app, named for it. The instance and the volumes the run
+created carry that stack's ownership stamps, so "tink plan NAME.yaml" says
+no changes, "tink plan apply NAME.yaml" applies an edit of the file, and
+the daemon keeps the app as it was last applied. The file is what you
+keep; the command line is not. It is never overwritten: a run whose file
+exists makes nothing. A value whose variable name looks like a secret is
+written as ${secret:NAME}, and the output gives the command that stores
+it. --no-file writes none, and so does --rm; the instance then belongs to
+no stack.
+
 --incus-config and --incus-device are the escape hatch: Incus's own vocabulary, for anything
 the flags above do not say (memory and cpu limits, sysctls, host devices, a tmpfs, privileged...).
 They may add to what the flags decide but not override it. See docs/docker-gap-analysis.md for
@@ -175,13 +187,12 @@ which Docker flags map to which key or device.`,
 			opts.Image = args[0]
 			opts.Cmd = args[1:]
 
-			opts.Out = cmd.OutOrStdout() // lines are printed as they happen: a first image pull is a silent minute otherwise
-			_, err := dockerrun.Run(opts)
-			return err
+			return runAndWrite(cmd, opts, noFile)
 		},
 	}
 
 	bindRunFlags(cmd, &opts)
+	cmd.Flags().BoolVar(&noFile, "no-file", false, "do not write NAME.yaml, and make an instance that belongs to no stack (no ownership stamps, nothing for the daemon to keep)")
 	return cmd
 }
 

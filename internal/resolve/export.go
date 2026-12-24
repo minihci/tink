@@ -49,6 +49,13 @@ type ExportOptions struct {
 	Offline bool
 	// NoPin writes the reference as the instance records it instead of pinning it to the digest the registry reports.
 	NoPin bool
+	// Stack, when set, makes the file a named stack: it starts with a `kind: stack` document of this name. `tink run` names the stack for the app it made.
+	Stack string
+	// NoProject leaves the project's own document out (the instances and volumes still say which project they are in): for the file of one app in a
+	// project that is not the app's to declare. `tink run` never makes a project, so its file does not declare one.
+	NoProject bool
+	// Header replaces the comment lines the file starts with (without the "# "). Nil is export's own.
+	Header []string
 }
 
 // ExportResult is a stack file and what the exporter wants a reader to know about it.
@@ -62,6 +69,9 @@ type ExportResult struct {
 	Plans []PlannedResource
 	// Verified is true when every resource planned as no changes.
 	Verified bool
+	// Secrets are the values YAML does not hold, by the name its ${secret:NAME} reference gives each. For a caller that applies the file it has just
+	// written and was given the values anyway (`tink run`); never printed, and in no other field.
+	Secrets map[string]string
 }
 
 // exportDoc is one resource on its way to text: the resource as it is live (secret values included, for the self-check), the text to
@@ -92,11 +102,11 @@ func Export(server incus.InstanceServer, opts ExportOptions) (*ExportResult, err
 	}
 
 	env := newImageEnv(opts.Offline)
-	res := &ExportResult{}
+	res := &ExportResult{Secrets: map[string]string{}}
 	var docs []exportDoc
 	seenVolume := map[string]bool{}
 
-	if project != "" {
+	if project != "" && !opts.NoProject {
 		p, _, found, err := incusapi.LookupProject(server, project)
 		if err != nil {
 			return nil, fmt.Errorf("reading project %s: %w", project, err)
@@ -130,7 +140,7 @@ func Export(server incus.InstanceServer, opts ExportOptions) (*ExportResult, err
 	}
 	docs = append(docs, instDocs...)
 
-	res.YAML = renderDocs(docs)
+	res.YAML = renderDocs(docs, opts)
 
 	// Self-check: plan what we just exported. It is the same code `tink plan` runs, on the same data, so what is printed here is what
 	// the person would see running plan on the file.
@@ -302,6 +312,10 @@ func exportInstance(server, scoped incus.InstanceServer, env *imageEnv, inst *ap
 		name := secretName(inst.Name, strings.TrimPrefix(k, "environment."))
 		d.shown[k] = "${secret:" + name + "}"
 		d.res.SecretKeys[k] = true
+		if res.Secrets == nil { // a caller that is not Export (plan's extras) hands in a bare result
+			res.Secrets = map[string]string{}
+		}
+		res.Secrets[name] = d.res.Config[k]
 		note("%s looks like a secret: written as ${secret:%s}; add the value with `tink secret set %s`", k, name, name)
 	}
 	return d
@@ -440,12 +454,23 @@ func scalar(s string) string {
 
 // renderDocs writes the documents as a stack file. Written by hand, not marshalled: a reader will edit it, so the order of fields, the
 // comments and the quoting have to be chosen.
-func renderDocs(docs []exportDoc) string {
+func renderDocs(docs []exportDoc, opts ExportOptions) string {
 	var b strings.Builder
-	b.WriteString("# Exported by `tink export` from live objects. A starting point to review, not the stack: it records what is\n")
-	b.WriteString("# there, not why, and not what is done to it (kind: exec), what depends on what, or how it is backed up.\n")
+	header := opts.Header
+	if header == nil {
+		header = []string{
+			"Exported by `tink export` from live objects. A starting point to review, not the stack: it records what is",
+			"there, not why, and not what is done to it (kind: exec), what depends on what, or how it is backed up.",
+		}
+	}
+	for _, l := range header {
+		fmt.Fprintf(&b, "# %s\n", l)
+	}
+	if opts.Stack != "" {
+		fmt.Fprintf(&b, "kind: %s\nname: %s\n", KindStack, scalar(opts.Stack))
+	}
 	for i, d := range docs {
-		if i > 0 {
+		if i > 0 || opts.Stack != "" {
 			b.WriteString("---\n")
 		}
 		for _, c := range d.comments {

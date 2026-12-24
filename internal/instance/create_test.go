@@ -135,3 +135,23 @@ func TestCreateSendsCreateConfigInTheRequestAndNothingElseOfConfig(t *testing.T)
 		t.Errorf("without CreateConfig the request carries no config: %v %v", f.posted[0].Config, err)
 	}
 }
+
+// A volume made for a stack is stamped in its creation request, as the instance is: VolumeStamps is asked for each volume that has to be created.
+func TestAVolumeApplyConfigCreatesCarriesTheStampsItIsGiven(t *testing.T) {
+	f := &readFake{volErr: errNotFound}
+	spec := diskOnPool()
+	spec.VolumeConfig = map[string]string{"initial.uid": "1000"}
+	spec.VolumeStamps = func(pool, name string) map[string]string {
+		return map[string]string{"user.tink.intent.resource": "storage-volume/default/" + pool + "/" + name}
+	}
+	if err := ensureManagedVolumes(f, spec); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"initial.uid": "1000", "user.tink.intent.resource": "storage-volume/default/default/vol1"}
+	if len(f.createdConfig) != 1 || !reflect.DeepEqual(f.createdConfig[0], want) {
+		t.Errorf("created with %v, want %v", f.createdConfig, want)
+	}
+	if len(spec.VolumeConfig) != 1 {
+		t.Errorf("the spec's own volume config was changed: %v", spec.VolumeConfig)
+	}
+}

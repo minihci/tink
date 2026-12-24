@@ -270,11 +270,21 @@ func ensureManagedVolumes(server incus.InstanceServer, spec *Spec) error {
 			continue // already exists
 		}
 
+		config := spec.VolumeConfig
+		if spec.VolumeStamps != nil {
+			config = map[string]string{}
+			for k, v := range spec.VolumeConfig {
+				config[k] = v
+			}
+			for k, v := range spec.VolumeStamps(pool, name) {
+				config[k] = v
+			}
+		}
 		post := api.StorageVolumesPost{
 			Name:             name,
 			Type:             "custom",
 			ContentType:      "filesystem",
-			StorageVolumePut: api.StorageVolumePut{Config: spec.VolumeConfig},
+			StorageVolumePut: api.StorageVolumePut{Config: config},
 		}
 		if err := incusapi.BoundedDo(spec.OpTimeout, "creating volume "+pool+"/"+name, func() error { return server.CreateStoragePoolVolume(pool, post) }); err != nil {
 			return fmt.Errorf("creating managed volume %s/%s: %w", pool, name, err)

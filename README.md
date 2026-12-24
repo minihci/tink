@@ -38,7 +38,7 @@ tink plan status.yaml          # no changes
 
 `config:` and `devices:` are Incus's own keys, so what `incus config show` prints pastes in. There are three other ways to get a stack:
 
-- `tink run` takes a `docker run` line and creates the instance ([docs/docker-to-tink.md](docs/docker-to-tink.md));
+- `tink run` takes a `docker run` line, creates the instance and writes `NAME.yaml`, the stack of that app, which then plans as no changes ([docs/docker-to-tink.md](docs/docker-to-tink.md#the-file-it-leaves));
 - `tink compose import` turns a Compose file into a stack ([docs/import.md](docs/import.md));
 - `tink export` writes the stack for instances that already exist, and checks it by planning it ([docs/export.md](docs/export.md)).
 
@@ -50,7 +50,7 @@ tink plan status.yaml          # no changes
 |---|---|---|
 | `tink plan` / `tink plan apply` | compares a stack with the server and says what would change; `apply` makes the change, level by level ([docs](docs/resolver-architecture.md)) | live against real stacks on several servers (Incus 7.4 to 7.8); the corpus stacks were applied from nothing on Incus 7.8 on 2026-12-24 and a second plan said no changes. Not run live: the 5 and 30 minute deadlines on Incus calls and their `OUTCOME UNKNOWN` report |
 | `tink plan explain` | shows what the passes that run before a plan filled in: the stack's defaults, the image names ([docs](docs/plan-explain.md)) | live on Incus 7.8 (L-2026-12-24) |
-| `tink run` | a `docker run` line, translated onto Incus ([flag table](internal/dockerrun/DESIGN.md)) | live on a disposable host |
+| `tink run` | a `docker run` line, translated onto Incus ([flag table](internal/dockerrun/DESIGN.md)); writes `NAME.yaml`, a stack of its own that the helper keeps ([docs](docs/docker-to-tink.md#the-file-it-leaves)) | live on a disposable host; the file on Incus 7.8 with six apps (L-2026-12-24) |
 | `tink export` | live instances back into a stack that plans as no changes ([docs](docs/export.md)) | live: an instance made with `tink run`, and a real Mosquitto |
 | `tink compose import` | a Compose file in, a stack out, or a refusal that names the key ([docs](docs/import.md)) | unit-tested against the compose files of 17 popular projects (14 of 18 import, 4 are refused with a reason); imported stacks were applied on local servers and answered |
 | `tink secret` | secrets encrypted with age in a file you can commit ([docs](docs/secrets.md)) | live on a real stack |

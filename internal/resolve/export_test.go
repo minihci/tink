@@ -460,3 +460,55 @@ func loadExported(t *testing.T, y string) []Resource {
 	}
 	return rs
 }
+
+// `tink run` writes the file of one app: a stack of its own, named for it, without the project's document (run never makes a project, and a project's
+// config is somebody else's to declare), and under a header that says what the file is.
+func TestExportForAStackOfItsOwn(t *testing.T) {
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true,
+		Stack: "kuma-play", NoProject: true, Header: []string{"Written by a test."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.YAML, "# Written by a test.\nkind: stack\nname: kuma-play\n---\n") {
+		t.Errorf("the file starts with its header and the stack document:\n%s", res.YAML)
+	}
+	if strings.Contains(res.YAML, "kind: project") || strings.Contains(res.YAML, "Exported by `tink export`") {
+		t.Errorf("no project document and not export's header:\n%s", res.YAML)
+	}
+	path := t.TempDir() + "/kuma-play.yaml"
+	if err := writeFile(path, res.YAML); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := LoadFile(path)
+	if err != nil {
+		t.Fatalf("the file must load: %v\n%s", err, res.YAML)
+	}
+	if name, err := StackName(rs); err != nil || name != "kuma-play" {
+		t.Errorf("stack name = %q, %v", name, err)
+	}
+	for _, r := range rs {
+		if (r.Kind == KindInstance || r.Kind == KindStorageVolume) && r.Project != "tink-play" {
+			t.Errorf("%s/%s lost its project: %q", r.Kind, r.Name, r.Project)
+		}
+	}
+	if !res.Verified {
+		t.Errorf("it must plan as no changes: %+v", res.Plans)
+	}
+}
+
+// The values behind the ${secret:NAME} references are handed to the caller by name, so that it can apply the file it has just written without a store.
+// They are in no text the result holds.
+func TestExportHandsBackTheSecretValuesItLeftOut(t *testing.T) {
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Secrets["kuma-play-db_password"]; got != "hunter2" || len(res.Secrets) != 1 {
+		t.Errorf("Secrets = %v, want the one value under the name the file refers to", res.Secrets)
+	}
+	if strings.Contains(res.YAML+strings.Join(res.Notes, "\n"), "hunter2") {
+		t.Error("the value is in the text")
+	}
+}

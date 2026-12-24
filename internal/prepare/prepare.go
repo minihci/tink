@@ -41,6 +41,10 @@ type Request struct {
 	Identity    string   // the age identity that decrypts it; empty is $TINK_AGE_IDENTITY, else the default file
 	// Redactor is told every secret that is decrypted, so that nothing printed afterwards can carry one.
 	Redactor *secrets.Redactor
+	// Given are secret values the caller already holds, by name: a ${secret:NAME} reference with a name in it is expanded to that value and the store is
+	// not asked for it. `tink run` is the one user: it applies the file it has just written, whose references name values from its own command line
+	// that no store holds yet. The Redactor is told each one.
+	Given map[string]string
 	// Notice receives what the person should be told as the passes run, one line each (an image reference read another way than written).
 	// It is called as each line is known, so it is seen even when a later pass fails. Nil drops them.
 	Notice func(line string)
@@ -186,5 +190,37 @@ func expandSecrets(resources []resolve.Resource, req Request) ([]resolve.Resourc
 	if err != nil {
 		return nil, err
 	}
-	return resolve.ExpandSecrets(resources, secrets.NewResolver(store, req.Identity, req.Redactor)), nil
+	var src resolve.SecretSource = secrets.NewResolver(store, req.Identity, req.Redactor)
+	if len(req.Given) > 0 {
+		src = givenFirst{values: req.Given, store: src, red: req.Redactor}
+	}
+	return resolve.ExpandSecrets(resources, src), nil
+}
+
+// givenFirst answers for the values the caller holds (Request.Given) and asks the store for the rest.
+type givenFirst struct {
+	values map[string]string
+	store  resolve.SecretSource
+	red    *secrets.Redactor
+}
+
+// Exists is true: with a value in hand, a store that is not there yet is not "a wrong directory".
+func (g givenFirst) Exists() bool  { return true }
+func (g givenFirst) Where() string { return g.store.Where() }
+
+func (g givenFirst) Has(name string) bool {
+	if _, ok := g.values[name]; ok {
+		return true
+	}
+	return g.store.Exists() && g.store.Has(name)
+}
+
+func (g givenFirst) Get(name string) (string, error) {
+	if v, ok := g.values[name]; ok {
+		if g.red != nil {
+			g.red.Add(v)
+		}
+		return v, nil
+	}
+	return g.store.Get(name)
 }

@@ -145,8 +145,38 @@ Say these out loud rather than hide them. Each is from Incus's reference for ins
   `update` in a stack.
 - **Container-to-container by name** works, and without a suffix: a bare `kuma-play` resolved from another instance on the same network (verified). Compose service names carry over.
 
-## Then keep it
+## The file it leaves
 
-`tink run` is the quick way to find a stack's shape. Once it works, `tink export --project apps navidrome > tink.yaml` writes down what is there (without the image's own defaults or Incus's bookkeeping;
+A run that succeeds writes `NAME.yaml` in the current directory: the stack of that one app, named for it. The command line is how the app was made; the file is how it is kept.
+
+```
+$ tink run --name navidrome --network incusbr0 --restart unless-stopped --user 1000:1000 -p 4533:4533 \
+    -v navi-data:/data -v navi-music:/music -e ND_LOGLEVEL=info navidrome/navidrome:latest
+...
+wrote navidrome.yaml: the stack navidrome. `tink plan navidrome.yaml` shows what differs from it; edit it and `tink plan apply navidrome.yaml` to change the app
+
+$ tink plan navidrome.yaml
+  storage-volume/navi-data: no changes
+  storage-volume/navi-music: no changes
+  instance/navidrome: no changes
+summary: no changes
+```
+
+- **It is a stack of its own.** The file starts with `kind: stack` and the app's name. The instance, and each volume the run had to create, carry that stack's two ownership stamps from their creation request on ([ownership.md](ownership.md)), and the run ends by applying the file with the code `tink plan apply` runs, which changes nothing and writes the applied records. So the helper keeps the app as the file was last applied ([drift.md](drift.md)): stop it by hand and it is started again; `tink daemon pause` first if you mean it.
+- **It is written by the code behind `tink export`** ([export.md](export.md)): what the flags set, without the image's own defaults or Incus's bookkeeping, and the image pinned to its digest. The project is named on each document and not declared: a run never makes a project, and its config is not this app's to state.
+- **It is never overwritten.** If `NAME.yaml` exists, the run refuses before it makes anything. Change the app by editing the file and running `tink plan apply NAME.yaml`.
+- **A secret is not written.** A variable whose name looks like a secret (`-e MARIADB_ROOT_PASSWORD=...`) becomes `${secret:NAME}` in the file, and the output gives the command that stores the value, `tink secret set NAME`, with what has to exist first when the directory has no secret store yet. Until the value is stored, `tink plan NAME.yaml` says the instance is blocked and why ([secrets.md](secrets.md)).
+- **A volume that existed is not claimed.** `-v data:/data` reuses a volume named `data` as Docker does. The file declares it, the run does not stamp it, and `plan` says one declared object has no stamp; `tink plan apply --adopt NAME.yaml` takes it.
+- **A volume cannot have the app's name.** The names in a stack file are unique across kinds, so `-v kuma:/app/data --name kuma` (which Docker's own examples write) is refused before anything is made, with the line to write instead (`-v kuma-data:/app/data`).
+- **`--no-file` writes none, and so does `--rm`** (the instance deletes itself when it stops). The instance then belongs to no stack: no stamps, nothing for the helper to keep, and `tink export` is how a file is made later.
+- **`--dry-run`** makes and writes nothing, says which file the run would write, and refuses what the run would refuse.
+
+When the run fails after the instance exists (it stopped straight after its start), no file is written and the instance is left for you to look at; remove it before running again.
+
+Run live on Incus 7.8 (L-2026-12-24), each followed by `tink plan NAME.yaml` saying no changes: nginx with a published port, Uptime Kuma (a volume, a port, `--restart`), Grafana (a volume owned by the image's user), MariaDB (a secret: blocked until `tink secret set`, then no changes), Vaultwarden (a volume, a loopback port) and Navidrome (`--user`, two volumes); MariaDB without its password was reported as failed with the image's own error from its console log.
+
+## From an instance that already exists
+
+`tink export --project apps navidrome > tink.yaml` writes down what is there in the same way (without the image's own defaults or Incus's bookkeeping;
 the image pinned to its digest; secrets as `${secret:NAME}` placeholders), and `tink plan apply` rebuilds it from that file. Rebuilding Navidrome from its exported file after deleting the instance and both
 volumes brought it back running as uid 1000 with its data directory owned by 1000:1000 ([export.md](export.md)).

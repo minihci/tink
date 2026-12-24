@@ -17,6 +17,7 @@ import (
 
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/instance"
+	"github.com/minihci/tink/internal/ownership"
 	"github.com/minihci/tink/internal/secrets"
 )
 
@@ -58,6 +59,11 @@ type Options struct {
 
 	DryRun bool
 
+	// Stack, when set, makes what this run creates a stack of that name: the instance, and each managed volume it has to create, carry the stack's two
+	// ownership stamps from their creation request on (ownedBy). The caller sets it when it will write the stack's file (cmd/tink/runfile.go); empty
+	// makes an instance that belongs to no stack.
+	Stack string
+
 	// Out, when set, gets each action line as it happens (the first pull of an image can take a minute, and a silent minute reads as a
 	// hang). The lines are still collected in Result.Actions.
 	Out io.Writer
@@ -82,6 +88,8 @@ func DefaultOptions() Options {
 type Result struct {
 	Spec    *instance.Spec
 	Actions []string
+	// Created says the instance was created: a run that fails after that leaves something on the server to look at, and one that fails before it does not.
+	Created bool
 }
 
 // Run builds a Spec from opts and applies it: creates the instance
@@ -94,6 +102,10 @@ func Run(opts Options) (*Result, error) {
 		// No Spec exists yet -- nothing to report, but still a non-nil
 		// Result so callers can range over .Actions unconditionally,
 		// matching every other tink capability's convention.
+		return &Result{}, err
+	}
+
+	if err := stackNamesClash(spec, opts.Stack); err != nil {
 		return &Result{}, err
 	}
 
@@ -210,10 +222,12 @@ func Run(opts Options) (*Result, error) {
 		note("warning: %s", warning)
 	}
 
+	ownedBy(spec, opts.Stack, opts.Project)
 	note("creating %s from %s (a first pull of the image can take a minute)", spec.Name, spec.Image)
 	if err := instance.Create(server, spec, opts.Project); err != nil {
 		return result, err
 	}
+	result.Created = true
 	note("created %s", spec.Name)
 
 	server = scoped
@@ -239,6 +253,35 @@ func Run(opts Options) (*Result, error) {
 	}
 
 	return result, nil
+}
+
+// ownedBy makes what spec creates the stack's own: the instance's creation request and that of each volume the run has to create carry the two stamps,
+// with the address a document of the stack's file has for it (ownership.Address), so that a plan of that file classifies them as its own. A volume
+// that exists already is not touched, so it is not claimed. An empty stack stamps nothing.
+func ownedBy(spec *instance.Spec, stack, project string) {
+	if stack == "" {
+		return
+	}
+	spec.CreateConfig = ownership.With(spec.CreateConfig, stack, ownership.Address(ownership.KindInstance, project, "", spec.Name))
+	spec.VolumeStamps = func(pool, name string) map[string]string {
+		return ownership.With(nil, stack, ownership.Address(ownership.KindStorageVolume, project, pool, name))
+	}
+}
+
+// stackNamesClash refuses a managed volume that has the instance's name when the run makes a stack. A stack's names are unique across kinds (the
+// resolver finds a dependency by name alone), so the file of such a run would not load; and the line that does it is the one Docker's own examples
+// give (-v app:/data --name app). It is refused before anything is made.
+func stackNamesClash(spec *instance.Spec, stack string) error {
+	if stack == "" {
+		return nil
+	}
+	for _, name := range sortedDeviceNames(spec.Devices) {
+		dev := spec.Devices[name]
+		if dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == spec.Name {
+			return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so the file this run writes would not load. Nothing was made. Give the volume a name of its own (-v %s-data:%s), or pass --no-file to make the instance without a file", dev["source"], spec.Name, dev["path"])
+		}
+	}
+	return nil
 }
 
 // hasNIC reports whether devices holds a network device.
