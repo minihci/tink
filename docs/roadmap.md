@@ -25,7 +25,7 @@ The work, in order. A step is done when its checks in the design pass on a dispo
 | 4 | Correct drift: the helper puts back what the last apply recorded, starts a stopped instance again, and can be paused ([drift.md](drift.md)) | built; run live on Incus 7.8 with `authz: narrow` (L-2026-12-24) |
 | 5 | `tink run` writes the stack file for what it made ([docker-to-tink.md](docker-to-tink.md#the-file-it-leaves)); `plan apply` fails an instance that exits at once | built; run live on Incus 7.8 (L-2026-12-24) |
 | 6 | A message when a copy fails or drift cannot be corrected, a heartbeat ([alerts.md](alerts.md)), and a helper upgrade that cannot leave the server without a helper ([helper.md](helper.md#upgrading-it)) | built; run live on Incus 7.8 (L-2026-12-24) |
-| 7 | The owner's own apps adopted, with the owner present | |
+| 7 | The owner's own apps adopted, with the owner present. The page for it, [adopting.md](adopting.md), is written and was run on a server set up with `v0.2.0` (L-2026-12-24) | not done: it is the owner's |
 
 ### Not in the MVP
 

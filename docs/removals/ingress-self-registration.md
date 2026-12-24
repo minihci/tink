@@ -91,7 +91,7 @@ Do not run `tink deploy` again from a build that has dropped this: its reconcile
 
 ## Remove the flags from a running helper
 
-A helper started before the removal has `--no-ingress` or `--ingress-via-api` (and possibly `--routes-dir` and `--ingress-instance`) in its entrypoint. `tink daemon run` no longer accepts them, so an upgraded helper that keeps them will not start. Reinstall the helper without them (`tink helper remove`, then `tink helper install`; read `tink helper remove --help` first for what it keeps, and keep its data volumes). The copy policy is stamped on the volumes being backed up, and the copies are on the targets, so neither lives in the helper. Do it outside the hours when copies run, and check `tink helper status` afterwards.
+A helper started before the removal has `--no-ingress` or `--ingress-via-api` (and possibly `--routes-dir` and `--ingress-instance`) in its entrypoint. `tink daemon run` no longer accepts them. `tink helper upgrade` refuses such a helper before it changes anything and names the flag (`unknown flag: --no-ingress`); set the start command again without them, keeping every other word (`incus config get HELPER oci.entrypoint --project HELPER_PROJECT`, then `incus config set HELPER oci.entrypoint="..." --project HELPER_PROJECT`), and upgrade again ([adopting.md](../adopting.md#6-the-helper); run live on Incus 7.8 with a helper installed by `v0.2.0`, L-2026-12-24). Reinstalling the helper without them works too (`tink helper remove`, then `tink helper install`; read `tink helper remove --help` first for what it keeps, and keep its data volumes). The copy policy is stamped on the volumes being backed up, and the copies are on the targets, so neither lives in the helper. Do it outside the hours when copies run, and check `tink helper status` afterwards.
 
 ## Do not
 
@@ -102,4 +102,4 @@ A helper started before the removal has `--no-ingress` or `--ingress-via-api` (a
 
 ## Where this goes next
 
-Once the derive stage lands ([roadmap.md](../roadmap.md), Phase 3), a published name is declared as an offer on the app and a `kind: publish` beside it, and tink writes the route. Until then a hand-written route is the supported way.
+Nowhere: app publishing was removed ([publishing.md](publishing.md)), so a hand-written route is the supported way.
