@@ -2,7 +2,7 @@
 
 You are building the tink MVP, one step at a time. The owner is Morgan (they/them). A reviewer, another Claude session working for the owner, starts you on each step, checks the result and starts the next one. Nobody is watching while you work.
 
-**The goal of the whole run:** steps 1 to 6 of the approved design are built, tested, run live on the lab server, and merged into the `mvp` branch, with one pull request open from `mvp` to `main`.
+**The goal of the whole run:** steps 1 to 6 of the approved design are built, tested, run live on the lab server, and merged into the `mvp` branch, ready for one pull request from `mvp` to `main`.
 
 Read these first, in this order:
 
@@ -14,7 +14,7 @@ If they disagree, this document wins, then the design, then `CLAUDE.md`, then th
 
 ## Finish the whole step
 
-You are told which step to do. Do all of it, including its live checks and docs, then report and stop. Do not start the next step. A merged pull request is not a stopping point if the step has more to do. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice on the issue, and carry on.
+You are told which step to do. Do all of it, including its live checks and docs, then report and stop. Do not start the next step. A finished commit is not a stopping point if the step has more to do. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice in your report, and carry on.
 
 If one item is truly stuck after real attempts, write down what you tried, move to the next item in the step that does not depend on it, and come back to it at the end.
 
@@ -26,25 +26,26 @@ Stop before the step is finished only if:
 
 Then say exactly what you need. The reviewer answers what the design already covers and takes the rest to the owner.
 
+## How the work is handed over
+
+You have a clone of the public repository and no GitHub login. The reviewer does everything on GitHub: pushing, pull requests, merging into `mvp`, issues and tags.
+
+- At the start of a step, fetch and create a branch `step-N` from `origin/mvp`. Commit there. Leave the branch clean and committed when you stop.
+- Make each commit one reviewable change that builds and passes the tests, with a message that says what and why. The reviewer may split the branch into several pull requests along those commits.
+- `~/issues/` holds every open issue and its comments, one file per number. It is a copy: editing it changes nothing.
+- Write your report to `~/reports/step-N.md`. Put anything an issue should record in it, under the issue's number.
+
 ## What you may do without asking
 
-These replace the `CLAUDE.md` rules about showing the owner text first and never merging, for this run only:
-
-- Create branches from `mvp`, push them, and open pull requests into `mvp`.
-- Merge your own pull requests into `mvp`, with merge commits, once CI passes and you have reviewed the diff.
-- Create an `MVP` milestone, one parent issue, and one sub-issue per design section. Comment on issues, and close an issue when its work is merged into `mvp`.
-- Move publishing issues to the `After 1.0` milestone, with one comment pointing to the design.
-- Push the tag `before-mvp`.
-- Do anything on the lab server, including deleting everything on it.
+- Anything in your clone, on your own branches.
+- Anything on the lab server, including deleting everything on it.
 - Install development tools on the machine you are running on.
 
 ## Needs the owner
 
-- Merging into `main`, or pushing to it.
-- Creating a tag that starts with `v`. It publishes a release.
+- Merging into `main`. The reviewer does not do this either.
+- Creating a release.
 - Touching any Incus server other than the lab.
-- Changing repository settings, secrets or access.
-- Merging or closing pull requests you did not open, including Dependabot's.
 
 ## The lab
 
@@ -54,15 +55,15 @@ For a second server, such as a remote backup target, run Incus inside an instanc
 
 ## Public text
 
-This repository is public. Follow "Public text" and "This repository is public" in `CLAUDE.md` for every commit, issue, comment and pull request. The check script it mentions may not be on this machine. If it is missing, check each text against the rule yourself before posting.
+This repository is public. Follow "Public text" and "This repository is public" in `CLAUDE.md` for every commit and every report. The reviewer posts parts of the reports. The check script it mentions may not be on this machine. If it is missing, check each text against the rule yourself.
 
 ## The work
 
-Use as many pull requests per step as keeps each one easy to review. For each: write a failing test first where there is behaviour to test, run the CI commands from `CLAUDE.md`, update the docs it affects, and run it live where the design's "Done when" covers it.
+For each change: write a failing test first where there is behaviour to test, run the CI commands from `CLAUDE.md`, update the docs it affects, and run it live where the design's "Done when" covers it.
 
 ### Step 1: remove what is out of scope
 
-Design section 1. Tag `before-mvp` before the first removal.
+Design section 1. The reviewer has already pushed the `before-mvp` tag.
 
 - Publishing reaches beyond `internal/join`. In `internal/resolve` see `publish.go`, `publishstamp.go`, `derivedfile.go`, `derivestamp.go` and `site.go`. Also see `internal/derive`, `internal/prepare`, `internal/explain`, `internal/resolve/export.go`, `cmd/tink/daemonreconcile.go`, and the daemon's site flags.
 - Keep `internal/daemon/reconciler.go` and `internal/observe`. Step 4 uses them.
@@ -74,7 +75,7 @@ Design section 1. Tag `before-mvp` before the first removal.
 
 ### Step 2: settle the file format
 
-Design section 2. One pull request with one fix-up page. An old key gives a load error that names the new key; it is not accepted.
+Design section 2. One change with one fix-up page. An old key gives a load error that names the new key; it is not accepted.
 
 **Done when:** the test that covers every kind and field passes, and every stack in `corpus/` and the docs uses the new names.
 
@@ -116,14 +117,13 @@ Design section 6. The webhook and heartbeat addresses may contain tokens. Keep t
 1. Run all seven "Done when" checks again, on a freshly emptied lab, with one build from the tip of `mvp`.
 2. Read the README as someone new to the project, and fix what is wrong or missing.
 3. Write `docs/adopting.md`: how to move an existing server to this version and adopt apps that tink does not own yet. Include both fix-up pages and `docs/removals/stamp-and-key-names.md`, in the order to do them. Test it live on a server set up with tink `v0.2.0`.
-4. Update the status page, #218.
-5. Open one pull request from `mvp` to `main`. Do not merge it.
+4. Write the text for the status page, #218, and for the pull request from `mvp` to `main`, in your report.
 
 The design's own step 7, adopting the owner's apps, happens later with the owner and is not part of this run.
 
 ## Keeping track
 
-Each step may run in a new session, so keep the record on GitHub. After each merge, comment on that step's issue: what was merged, what you ran live and its result, choices you made, and what is next. At the start of a step, read the parent issue, its sub-issues and `git log mvp` first, and continue from there.
+Each step may run in a new session. At the start of a step, read the earlier files in `~/reports/` and `git log origin/mvp`. In a long step, keep notes in `~/reports/step-N.md` as you go, so nothing is lost if your context is summarized.
 
 Do the work yourself instead of handing it to subagents. Each one starts with none of your context.
 
