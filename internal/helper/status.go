@@ -70,6 +70,10 @@ type Status struct {
 	// content, at most observe.MaxEvents.
 	Events []observe.Event `json:"events,omitempty"`
 
+	// PausedUntil is when the pause the daemon read ends (PauseKey), and is left out when it read none: while it holds, the daemon reports what differs
+	// and puts nothing back.
+	PausedUntil instant.Time `json:"paused-until,omitzero"`
+
 	// Running and Queued are the jobs in the job directory right now, and Draining says the helper is not starting any: an upgrade
 	// waits for Running to reach zero.
 	Running  int  `json:"running-jobs,omitempty"`

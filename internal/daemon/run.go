@@ -1,5 +1,5 @@
 // Package daemon implements "tink daemon run": a long-running process that runs the helper's periodic work -- the backup scheduler
-// and the job executor -- and publishes the status document about them.
+// and the job executor --, keeps what stacks own as it was applied (drift.go), and publishes the status document about all of it.
 //
 // This is a subcommand of the same tink binary, not a separate "tinkd"
 // binary or a client/server split -- considered both and rejected them:
@@ -32,8 +32,10 @@ type RunOptions struct {
 	RestartBackoff time.Duration
 	// Status, if set, publishes the status document about this daemon (see StatusOptions).
 	Status *StatusOptions
-	// Reconciler, if set, keeps derived state in step with the server, woken by its events (see Reconciler). It is off by default.
+	// Reconciler, if set, is one more event-woken loop (see Reconciler), for a caller that has a pass of its own.
 	Reconciler *Reconciler
+	// Drift, if set, keeps what stacks own as it was applied, or reports where it is not (see DriftOptions).
+	Drift *DriftOptions
 }
 
 // Run starts the daemon's workers and runs them until ctx is cancelled (SIGTERM/SIGINT, wired up by the caller) -- a
@@ -74,6 +76,11 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 		}
 		fmt.Fprintf(out, "tink daemon: reconciler on the Incus event stream, resync every %s\n", rc.resync())
 		start("reconciler", func(ctx context.Context) error { return rc.Run(ctx) })
+	}
+	if d := opts.Drift; d != nil {
+		rc := d.reconciler(live, func(format string, args ...any) { fmt.Fprintf(out, "tink daemon: "+format+"\n", args...) })
+		fmt.Fprintf(out, "tink daemon: %s; on the Incus event stream, and every %s\n", d.describe(), rc.resync())
+		start("drift", func(ctx context.Context) error { return rc.Run(ctx) })
 	}
 	if opts.Status != nil {
 		started := time.Now()

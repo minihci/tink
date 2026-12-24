@@ -25,6 +25,12 @@ type Reconciler struct {
 	// Reconcile does one full pass and says what it found, one entry per thing it keeps.
 	Reconcile func(ctx context.Context) []observe.Result
 
+	// Wakes says which lifecycle actions are a reason for a pass; nil is WakesReconcile.
+	Wakes func(action string) bool
+	// Again, if set, is asked after each pass how soon another is wanted because something is waiting for an instant (the end of a grace period, of a
+	// pause); 0 is "not for that reason".
+	Again func() time.Duration
+
 	// Debounce is the quiet time after the last event before a pass (default 2 seconds), and MaxWait the longest a steady stream of events can put one off
 	// (default 10). Resync is the longest between passes (default 5 minutes). Backoff is the first wait before subscribing again (default 2 seconds, doubling up
 	// to a minute).
@@ -105,17 +111,28 @@ func (r *Reconciler) Run(ctx context.Context) error {
 
 	resync := time.NewTicker(r.resync())
 	defer resync.Stop()
+	// again fires when the last pass named an instant it is waiting for
+	again := time.NewTimer(time.Hour)
+	again.Stop()
+	defer again.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-resync.C:
+		case <-again.C:
 		case <-wake:
 			if !r.settle(ctx, wake) {
 				return nil
 			}
 		}
 		r.pass(ctx)
+		if r.Again != nil {
+			again.Stop()
+			if d := r.Again(); d > 0 {
+				again.Reset(d)
+			}
+		}
 	}
 }
 
@@ -150,8 +167,12 @@ func (r *Reconciler) watch(ctx context.Context, poke func()) {
 	wait := r.backoff()
 	for ctx.Err() == nil {
 		began := r.now()
+		wakes := r.Wakes
+		if wakes == nil {
+			wakes = WakesReconcile
+		}
 		err := r.Watch(ctx, poke, func(action string) {
-			if WakesReconcile(action) {
+			if wakes(action) {
 				poke()
 			}
 		})
@@ -182,19 +203,31 @@ func (r *Reconciler) pass(ctx context.Context) {
 	clock := r.clock()
 	var whats []string
 	var events []observe.Event
+	blind := map[string]bool{}
 	for _, res := range results {
 		_, changed := clock.Observe(res, now)
 		whats = append(whats, res.What)
 		events = append(events, observe.EventsOf(res, now)...)
-		if changed || res.Wrote {
+		if changed || res.Wrote || res.Restarted {
 			r.say(res)
+		}
+		if res.Resource == "" && res.State == observe.Failing {
+			blind[res.What] = true
 		}
 	}
 	if r.Live != nil {
 		r.Live.addEvents(events...)
 	}
-	if len(whats) > 0 {
-		clock.EndPass(whats...)
+	// A pass that could not look (its result for the whole server is failing) has not found that anything is gone: what the last pass found is kept,
+	// beside the failure, and not forgotten and then found again as if it were new.
+	var looked []string
+	for _, w := range whats {
+		if !blind[w] {
+			looked = append(looked, w)
+		}
+	}
+	if len(looked) > 0 {
+		clock.EndPass(looked...)
 	}
 }
 
@@ -203,6 +236,9 @@ func (r *Reconciler) say(res observe.Result) {
 	msg := fmt.Sprintf("reconcile %s: %s", observe.Name(res.What, res.Resource, res.Target), res.State)
 	if res.Wrote {
 		msg += ", put it back"
+	}
+	if res.Restarted {
+		msg += ", started it again"
 	}
 	if res.Reason != "" {
 		msg += " (" + res.Reason + ")"

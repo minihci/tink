@@ -434,6 +434,9 @@ func printHelperDetails(out io.Writer, r helper.Report, now time.Time) {
 	if r.Found.StatusVolume != "" {
 		fmt.Fprintf(out, "  status on:   volume %s\n", r.Found.StatusVolume)
 	}
+	if end := r.Found.PausedUntil(now); !end.IsZero() {
+		fmt.Fprintf(out, "  paused:      until %s (%s left): the daemon reports what differs and puts nothing back; tink daemon resume ends it\n", end.Format("2006-01-02 15:04 MST"), roundAge(end.Sub(now)))
+	}
 	st := r.Status
 	if st == nil {
 		return

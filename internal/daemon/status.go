@@ -30,6 +30,25 @@ type Live struct {
 	// onset and needs no clock.
 	failing []observe.Record
 	events  []observe.Event
+	// pausedUntil is the end of the pause the last comparison read, zero when it read none
+	pausedUntil time.Time
+}
+
+// setPaused records the pause a pass read.
+func (l *Live) setPaused(until time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.pausedUntil = until
+}
+
+// paused is the end of the pause, if it still holds at now.
+func (l *Live) paused(now time.Time) time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.pausedUntil.After(now) {
+		return time.Time{}
+	}
+	return l.pausedUntil
 }
 
 // Seed loads what a stored document said before this daemon (re)started: its states, for the clock, and its events, which this daemon carries on. It is
@@ -167,6 +186,9 @@ func buildStatus(o StatusOptions, live *Live, started, now time.Time) helper.Sta
 		StartedAt:   instant.At(started),
 		States:      states,
 		Events:      events,
+	}
+	if until := live.paused(now); !until.IsZero() {
+		s.PausedUntil = instant.At(until)
 	}
 	zone := o.Zone
 	if zone == nil {

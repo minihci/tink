@@ -22,6 +22,7 @@ import (
 	"github.com/minihci/tink/internal/backuprun"
 	"github.com/minihci/tink/internal/daemon"
 	"github.com/minihci/tink/internal/dockerrun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/finding"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/incusapi"
@@ -513,6 +514,7 @@ func newDaemonCmd() *cobra.Command {
 
 	daemonCmd.AddCommand(newDaemonRunCmd())
 	daemonCmd.AddCommand(newDaemonEnqueueCmd(), newDaemonJobsCmd(), newDaemonCancelCmd(), newDaemonAuthzCmd())
+	daemonCmd.AddCommand(newDaemonPauseCmd(), newDaemonResumeCmd())
 	return daemonCmd
 }
 
@@ -522,6 +524,7 @@ func newDaemonRunCmd() *cobra.Command {
 	var jobsDir, timezone string
 	var statusInstance, statusVolume, statusPool, statusProject string
 	var statusHeartbeat time.Duration
+	var driftFlag string
 
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -534,6 +537,13 @@ the stack's backup: block) and queues a backup job in --jobs when one of their c
 or running), and an executor runs the queued jobs one at a time, oldest first. There is no stack to keep in step: the
 volumes say what to copy. Schedules are evaluated in --timezone (default: this machine's). A failing copy backs off
 instead of being retried every tick. Look at the work with "tink daemon jobs".
+
+It also keeps what stacks own as it was applied (--drift). It compares every instance, profile, custom volume, network and network ACL that a
+stack owns with the record "tink plan apply" left on it. What differs is reported in the status document, and with --drift correct (the default) a
+setting, device, profile list or firewall rule that has differed for two minutes is put back, and a stopped instance that is declared running is
+started again (five attempts). A setting that needs a restart is put back only while the instance is stopped. The daemon never deletes, stops or
+creates anything, leaves alone what tink itself is working on, and "tink daemon pause --for 1h" has it put nothing back for a while. --drift report
+compares and reports only; --drift off does neither.
 
 Each worker is isolated: one that crashes is logged and restarted, and does not stop the others.
 
@@ -556,6 +566,25 @@ its own host.`,
 			}
 			if jobsDir == "" {
 				return fmt.Errorf("tink daemon run needs --jobs: the directory the backup scheduler queues jobs in and the executor runs them from")
+			}
+			mode, compares, err := driftMode(driftFlag)
+			if err != nil {
+				return err
+			}
+			if compares {
+				connect := connectorFor(socket)
+				ro.Drift = &daemon.DriftOptions{
+					Server: drift.Incus{Connect: connect},
+					Mode:   mode,
+					Pause:  target.pauseReader(connect),
+					Watch: func(ctx context.Context, ready func(), handle func(action string)) error {
+						server, err := connect()
+						if err != nil {
+							return err
+						}
+						return incusapi.WatchLifecycle(ctx, server, ready, handle)
+					},
+				}
 			}
 			if publisher := target.publisher(connectorFor(socket), statusHeartbeat); publisher != nil {
 				ro.Status = &daemon.StatusOptions{
@@ -602,6 +631,7 @@ its own host.`,
 	cmd.Flags().StringVar(&statusPool, "status-pool", "default", "the storage pool of --status-volume")
 	cmd.Flags().StringVar(&statusInstance, "status-instance", "", "publish a status document on this instance's own config instead (user.tink.outcome.helper.status): the way helpers installed before the status volume do; not with --status-volume")
 	cmd.Flags().StringVar(&statusProject, "status-project", "", "the project of --status-volume, or of --status-instance (default: the connection's own)")
+	cmd.Flags().StringVar(&driftFlag, "drift", "correct", "what to do about an object a stack owns that differs from what was applied to it: correct (report it, and put it back after two minutes), report (report it only) or off (do not compare)")
 	cmd.Flags().DurationVar(&statusHeartbeat, "status-heartbeat", helper.DefaultHeartbeat, "how often the status document is written when nothing in it has changed")
 	return cmd
 }
