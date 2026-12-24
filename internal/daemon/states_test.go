@@ -18,7 +18,7 @@ import (
 var stateT0 = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 
 func derivedResult(state, reason string) observe.Result {
-	return observe.Result{What: "derived", Resource: "ingress-routes", Site: "home", State: state, Reason: reason}
+	return observe.Result{What: "derived", Resource: "ingress-routes", State: state, Reason: reason}
 }
 
 // storedBy is the text a daemon with this Live would have stored: the document, with the protocol the publisher stamps.
@@ -59,8 +59,8 @@ func TestARewriteIsAHealedEventAndARestartARestartedEventWithNoContent(t *testin
 		t.Errorf("events = %+v, want healed, then healed and restarted", got)
 	}
 	for _, e := range got {
-		if e.What != "derived" || e.Resource != "ingress-routes" || e.Site != "home" || e.At.IsZero() {
-			t.Errorf("event = %+v, want what, resource, site and a time", e)
+		if e.What != "derived" || e.Resource != "ingress-routes" || e.At.IsZero() {
+			t.Errorf("event = %+v, want what, resource and a time", e)
 		}
 	}
 	st := buildStatus(StatusOptions{Zone: time.UTC}, h.r.Live, stateT0, stateT0)
@@ -73,7 +73,7 @@ func TestARewriteIsAHealedEventAndARestartARestartedEventWithNoContent(t *testin
 			t.Errorf("the status document carries %q: %s", bad, text)
 		}
 	}
-	if !strings.Contains(text, `"events":[{"event":"healed","what":"derived","resource":"ingress-routes","site":"home","at":`) {
+	if !strings.Contains(text, `"events":[{"event":"healed","what":"derived","resource":"ingress-routes","at":`) {
 		t.Errorf("the events are not in the document: %s", text)
 	}
 }
@@ -94,9 +94,9 @@ func TestTheEventsAndTheStatesSurviveARestart(t *testing.T) {
 	old := stateT0.Add(-24 * time.Hour) // before every reading the harness's clock gives
 	var first Live
 	first.clock.Observe(derivedResult(observe.Blocked, "the file is not there"), old)
-	first.clock.Observe(observe.Result{What: "dns", Site: "home", State: observe.Converged}, old)
-	first.clock.Observe(observe.Result{What: "derived", Resource: "gone", Site: "home", State: observe.Failing, Reason: "the file could not be read"}, old)
-	first.addEvents(observe.Event{Event: observe.Healed, What: "derived", Resource: "ingress-routes", Site: "home", At: instant.At(old)})
+	first.clock.Observe(observe.Result{What: "dns", State: observe.Converged}, old)
+	first.clock.Observe(observe.Result{What: "derived", Resource: "gone", State: observe.Failing, Reason: "the file could not be read"}, old)
+	first.addEvents(observe.Event{Event: observe.Healed, What: "derived", Resource: "ingress-routes", At: instant.At(old)})
 	stored, err := helper.Parse(storedBy(t, &first))
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestTheEventsAndTheStatesSurviveARestart(t *testing.T) {
 	var second Live
 	second.Seed(stored)
 	// one pass that confirms the blocked file, contradicts the dns entry and does not see the failing one
-	h := startWith(t, &second, derivedResult(observe.Blocked, "the file is not there"), observe.Result{What: "dns", Site: "home", State: observe.Failing, Reason: "the server could not be read"})
+	h := startWith(t, &second, derivedResult(observe.Blocked, "the file is not there"), observe.Result{What: "dns", State: observe.Failing, Reason: "the server could not be read"})
 	eventually(t, "the first pass", func() bool { return len(h.states()) == 2 })
 
 	states := map[string]observe.Record{}
@@ -133,7 +133,7 @@ func TestTheEventsAndTheStatesSurviveARestart(t *testing.T) {
 		t.Errorf("a changed state was not logged:\n%s", log)
 	}
 	// and the one the pass did not see is gone for good: it is new, with a since of its own, if it comes back
-	h.result.Store([]observe.Result{{What: "derived", Resource: "gone", Site: "home", State: observe.Failing, Reason: "the file could not be read"}})
+	h.result.Store([]observe.Result{{What: "derived", Resource: "gone", State: observe.Failing, Reason: "the file could not be read"}})
 	h.s.emit("instance-updated")
 	eventually(t, "it comes back", func() bool {
 		for _, r := range h.states() {
@@ -149,7 +149,7 @@ func TestADocumentThatCannotBeReadSeedsNothing(t *testing.T) {
 	for name, text := range map[string]string{
 		"not json":         "not json",
 		"no protocol":      `{"states":[{"what":"derived","state":"blocked","since":"2026-11-01T09:00:00Z"}]}`,
-		"a newer protocol": `{"proto":99,"states":[{"what":"derived","resource":"ingress-routes","site":"home","state":"blocked","reason":"the file is not there","since":"2026-11-01T09:00:00Z"}]}`,
+		"a newer protocol": `{"proto":99,"states":[{"what":"derived","resource":"ingress-routes","state":"blocked","reason":"the file is not there","since":"2026-11-01T09:00:00Z"}]}`,
 	} {
 		var live Live
 		p := &helper.Publisher{Read: func() (string, error) { return text, nil }}
@@ -247,7 +247,7 @@ func TestALogLineIsWrittenOnlyOnATransition(t *testing.T) {
 func TestAThingThePassNoLongerReportsIsForgotten(t *testing.T) {
 	h := start(t)
 	eventually(t, "the first pass", func() bool { return h.passes.Load() >= 1 })
-	h.result.Store([]observe.Result{derivedResult(observe.Converged, ""), {What: "derived", Resource: "dns-hosts", Site: "home", State: observe.Converged}})
+	h.result.Store([]observe.Result{derivedResult(observe.Converged, ""), {What: "derived", Resource: "dns-hosts", State: observe.Converged}})
 	h.s.emit("instance-updated")
 	eventually(t, "both reported", func() bool { return len(h.states()) == 3 }) // and the harness's first dns result
 	h.result.Store([]observe.Result{derivedResult(observe.Converged, "")})

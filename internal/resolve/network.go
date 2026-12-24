@@ -20,7 +20,7 @@ import (
 //
 // What this slice does, and deliberately no more:
 //
-//   - Creates a missing bridge and updates the keys the stack declares. It never deletes, like every other kind.
+//   - Creates a missing bridge and updates the keys the stack declares.
 //   - Is server-global. Incus scopes networks to a project only with OVN, which this does not manage, so a `project:` is a load error rather than
 //     something silently ignored.
 //   - Manages type bridge only. A network that exists but is not a bridge, or is not managed by Incus at all (the host's own LAN bridge, a

@@ -37,8 +37,7 @@ const (
 )
 
 // PlannedResource is one resource's computed action, with human-readable
-// changes for preview -- the same idea as tink deploy's own dry-run
-// output, generalized across resource kinds.
+// changes for preview.
 type PlannedResource struct {
 	Resource Resource
 	Action   Action

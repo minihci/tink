@@ -78,8 +78,7 @@ func DefaultOptions() Options {
 }
 
 // Result reports what Build produced and, unless DryRun, what Run
-// actually did -- one line per action, matching tink deploy's existing
-// --dry-run convention.
+// actually did -- one line per action.
 type Result struct {
 	Spec    *instance.Spec
 	Actions []string

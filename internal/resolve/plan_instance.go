@@ -189,7 +189,7 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 		return PlannedResource{Resource: r, Action: ActionCreate, Findings: firstStartNotes(server, r, opts)}, nil
 	}
 	changes := diffConfig(current.Config, r.Config, r.SecretKeys)
-	// The stamps of kind: publish are the one owned prefix: a live stamp the stack no longer derives is removed, not left (publishstamp.go).
+	// The intent prefix is owned: a live key under it that the stack no longer derives is removed, not left (ownedkeys.go).
 	if stale := staleOwnedChanges(current.Config, r.Config); len(stale) > 0 {
 		changes = append(changes, stale...)
 		sort.Strings(changes)

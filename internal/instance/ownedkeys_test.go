@@ -67,7 +67,7 @@ func TestApplyConfigRemovesOnlyTheStaleKeysOfAnOwnedPrefix(t *testing.T) {
 	}
 }
 
-// Without an owned prefix ApplyConfig only sets: that is every other caller, and what "tink never removes a key" means.
+// Without an owned prefix ApplyConfig only sets: that is every other caller.
 func TestApplyConfigWithNoOwnedPrefixRemovesNothing(t *testing.T) {
 	live := map[string]string{"user.tink.intent.publish.a": "1", "limits.cpu": "2"}
 	f := &configFake{live: live}

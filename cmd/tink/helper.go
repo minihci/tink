@@ -25,8 +25,8 @@ func newHelperCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "helper",
 		Short: "Look at the tink helper: the instance that runs tink's scheduled work next to the data",
-		Long: `The helper is an Incus instance that runs "tink daemon run" next to the data: the backup scheduler and the ingress
-reconcile. It publishes what it is doing as a config key on a storage volume that its instance points at (older helpers: on the instance
+		Long: `The helper is an Incus instance that runs "tink daemon run" next to the data: the backup scheduler and the job
+executor. It publishes what it is doing as a config key on a storage volume that its instance points at (older helpers: on the instance
 itself), and these commands read that back. See docs/helper.md.`,
 	}
 	cmd.AddCommand(newHelperInstallCmd(), newHelperUpgradeCmd(), newHelperRemoveCmd(), newHelperStatusCmd(), newHelperRemoteCmd(), newHelperJobsCmd(), newHelperLogCmd(), newHelperCancelCmd())
@@ -52,7 +52,7 @@ makes the older shape instead: the document on the helper's own instance config.
 It needs the host's API to be listening (core.https_address). How the helper reaches it is --api-via:
 
   auto     (the default) over the network when the helper's NIC is on a managed bridge that has an IPv4 address and the host's API listens there
-           (a wildcard such as ":8443", or exactly the bridge's address, which is what tink deploy sets); otherwise through a proxy device, with a note
+           (a wildcard such as ":8443", or exactly the bridge's address); otherwise through a proxy device, with a note
            saying why. Over the network the instance has no proxy device, and the "host" remote is registered at https://<bridge address>:<port>.
   network  as above, and an error saying what to change when it is not possible.
   proxy    a proxy device gives the helper the host's API on its own loopback (127.0.0.1:<port> in the instance), so the remote is registered there.
@@ -396,7 +396,7 @@ type helperJSON struct {
 }
 
 // helperFindingJSON is a finding as `tink helper status --json` prints it. The reason is the fixed phrase that names the kind of problem, safe to send
-// outside the site; the detail is for a person and may name volumes and files.
+// outside the server; the detail is for a person and may name volumes and files.
 type helperFindingJSON struct {
 	Severity string `json:"severity"`
 	Reason   string `json:"reason"`
@@ -515,7 +515,7 @@ func sinceText(r observe.Record, now time.Time) string {
 }
 
 // printStates prints the states the daemon keeps besides the volumes' copies, which the skipped and failing lines above already say: one line each, what it
-// is, for which site, the state, the fixed reason when it is not converged, and since when.
+// is, the state, the fixed reason when it is not converged, and since when.
 func printStates(out io.Writer, st *helper.Status, now time.Time) {
 	var rest []observe.Record
 	for _, r := range st.States {
@@ -529,7 +529,7 @@ func printStates(out io.Writer, st *helper.Status, now time.Time) {
 	}
 	fmt.Fprintf(out, "  states:\n")
 	for _, r := range rest {
-		line := fmt.Sprintf("%s (%s): %s", r.Name(), observe.SiteName(r.Site), r.State)
+		line := fmt.Sprintf("%s: %s", r.Name(), r.State)
 		if r.Reason != "" {
 			line += " (" + r.Reason + ")"
 		}
@@ -549,6 +549,6 @@ func printEvents(out io.Writer, st *helper.Status, now time.Time) {
 		if !e.At.IsZero() {
 			when = fmt.Sprintf("%s (%s ago)", e.At.Format("2006-01-02 15:04 MST"), roundAge(now.Sub(e.At.Time)))
 		}
-		fmt.Fprintf(out, "    %s %s (%s), %s\n", e.Event, observe.Name(e.What, e.Resource, ""), observe.SiteName(e.Site), when)
+		fmt.Fprintf(out, "    %s %s, %s\n", e.Event, observe.Name(e.What, e.Resource, ""), when)
 	}
 }

@@ -14,7 +14,7 @@ import (
 var t0 = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 
 func res(state, reason string) Result {
-	return Result{What: "derived", Resource: "ingress-routes", Site: "home", State: state, Reason: reason}
+	return Result{What: "derived", Resource: "ingress-routes", State: state, Reason: reason}
 }
 
 func TestTheClockKeepsSinceWhileStateAndReasonAreTheSame(t *testing.T) {
@@ -95,7 +95,7 @@ func TestAPassOnlyForgetsTheKindsItWasAskedAbout(t *testing.T) {
 
 func TestTheSeededClockKeepsSinceForAnEntryTheFirstPassConfirms(t *testing.T) {
 	var c Clock
-	stored := Record{What: "derived", Resource: "ingress-routes", Site: "home", State: Blocked, Reason: "the file is not there", Since: instant.At(t0)}
+	stored := Record{What: "derived", Resource: "ingress-routes", State: Blocked, Reason: "the file is not there", Since: instant.At(t0)}
 	c.Seed([]Record{stored})
 	if got := c.States(); len(got) != 0 {
 		t.Fatalf("a seeded entry is claimed before anything has looked: %+v", got)
@@ -117,7 +117,7 @@ func TestTheSeededClockResetsAnEntryTheFirstPassContradicts(t *testing.T) {
 		"reason": res(Blocked, "the join has errors"),
 	} {
 		var c Clock
-		c.Seed([]Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: Blocked, Reason: "the file is not there", Since: instant.At(t0)}})
+		c.Seed([]Record{{What: "derived", Resource: "ingress-routes", State: Blocked, Reason: "the file is not there", Since: instant.At(t0)}})
 		got, changed := c.Observe(r, now)
 		if !changed || !got.Since.Equal(now) {
 			t.Errorf("a contradicted %s = %+v changed %v, want since reset", name, got, changed)
@@ -127,7 +127,7 @@ func TestTheSeededClockResetsAnEntryTheFirstPassContradicts(t *testing.T) {
 
 func TestTheSeededClockDropsAnEntryTheFirstPassDoesNotSee(t *testing.T) {
 	var c Clock
-	c.Seed([]Record{{What: "derived", Resource: "gone", Site: "home", State: Failing, Reason: "r", Since: instant.At(t0)}})
+	c.Seed([]Record{{What: "derived", Resource: "gone", State: Failing, Reason: "r", Since: instant.At(t0)}})
 	c.Observe(res(Converged, ""), t0.Add(time.Hour))
 	c.EndPass("derived")
 	// It comes back later: it is new, with a since of its own, not the stored one.
@@ -150,7 +150,7 @@ func TestAClockSeededWithNothingStartsEmpty(t *testing.T) {
 
 func TestAStoredEntryWithNoSinceGetsOneFromTheFirstPassAndIsNotATransition(t *testing.T) {
 	var c Clock
-	c.Seed([]Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: Converged}})
+	c.Seed([]Record{{What: "derived", Resource: "ingress-routes", State: Converged}})
 	got, changed := c.Observe(res(Converged, ""), t0)
 	if changed || !got.Since.Equal(t0) {
 		t.Errorf("= %+v changed %v, want since from this pass and no transition", got, changed)
@@ -199,7 +199,7 @@ func TestARecordCarriesNoErrorTextAndNoFlagsOfTheResult(t *testing.T) {
 			t.Errorf("the record %s carries %q", text, bad)
 		}
 	}
-	want := `{"what":"derived","resource":"ingress-routes","site":"home","state":"failing","reason":"the file could not be written","since":"2026-11-01T09:00:00Z"}`
+	want := `{"what":"derived","resource":"ingress-routes","state":"failing","reason":"the file could not be written","since":"2026-11-01T09:00:00Z"}`
 	if text != want {
 		t.Errorf("record = %s, want %s", text, want)
 	}
@@ -221,7 +221,7 @@ func TestAResultThatWroteIsAHealedEventAndARestartIsARestartedEvent(t *testing.T
 	}
 	r.Wrote = true
 	got := EventsOf(r, t0)
-	if len(got) != 1 || got[0].Event != Healed || got[0].Resource != "ingress-routes" || got[0].Site != "home" || !got[0].At.Equal(t0) {
+	if len(got) != 1 || got[0].Event != Healed || got[0].Resource != "ingress-routes" || !got[0].At.Equal(t0) {
 		t.Errorf("a write = %+v, want one healed event", got)
 	}
 	r.Restarted = true

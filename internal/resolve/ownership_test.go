@@ -924,7 +924,7 @@ func TestTheStampIsNotAnExtra(t *testing.T) {
 // Every key tink writes itself, intent or outcome, is refused in a declaration of every kind that has a config or properties; a fact is not.
 func TestNoKeyTinkWritesCanBeDeclaredForAnyKind(t *testing.T) {
 	written := []string{
-		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, SiteKey, PublishStampKey("web"), DeriveStampKey("routes"), backupmeta.PolicyKey,
+		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, ownership.IntentPrefix + "publish.web", backupmeta.PolicyKey,
 		backupmeta.CopiedAt("nas"), backupmeta.StampVerifiedAt, backupmeta.MarkerCopyOf, triggerHashConfigKey("reload"), helper.MarkerKey, helper.StatusKey,
 		instance.KeyCommand,
 	}

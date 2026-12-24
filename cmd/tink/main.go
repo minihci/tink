@@ -1,7 +1,6 @@
-// Command tink is the companion CLI for the Mini HCI / Tink homelab
-// platform. See the repo README for what that means; this file is
-// intentionally just argument wiring — every capability's real logic
-// lives in its own internal package under internal/.
+// Command tink is a convergence tool for Incus: a person declares a workload in a file, and tink makes Incus match it.
+// See the repo README; this file is intentionally just argument wiring: every capability's real logic lives in its
+// own internal package under internal/.
 package main
 
 import (
@@ -20,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/minihci/tink/internal/backuprun"
-	"github.com/minihci/tink/internal/bootstrap"
 	"github.com/minihci/tink/internal/daemon"
 	"github.com/minihci/tink/internal/dockerrun"
 	"github.com/minihci/tink/internal/finding"
@@ -73,9 +71,8 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "tink",
 		Short: "Tink is not Kubernetes",
-		Long: `tink is the companion tool for the Mini HCI / Tink homelab platform:
-opinionated, Incus-native primitives for running self-hosted projects,
-made executable instead of just documented.`,
+		Long: `tink is a convergence tool for Incus: you declare a workload in a file,
+and tink makes Incus match it and keeps it matching.`,
 		SilenceUsage: true,
 		// execute prints the error (through the secret redactor); cobra printing it too said everything twice
 		SilenceErrors: true,
@@ -92,7 +89,6 @@ made executable instead of just documented.`,
 	}
 	root.PersistentFlags().String("remote", "", "Incus remote (from the Incus client configuration) to manage instead of the local daemon; also $TINK_REMOTE")
 
-	root.AddCommand(newDeployCmd())
 	root.AddCommand(newRunCmd())
 	root.AddCommand(newPlanCmd())
 	root.AddCommand(newExportCmd())
@@ -101,8 +97,6 @@ made executable instead of just documented.`,
 	root.AddCommand(newVolBackupCmd())
 	root.AddCommand(newRemoteCmd())
 	root.AddCommand(newHelperCmd())
-	root.AddCommand(newIdentityCmd())
-	root.AddCommand(newJoinCmd())
 	root.AddCommand(newDaemonCmd())
 	root.AddCommand(newVersionCmd())
 
@@ -151,58 +145,6 @@ func buildVersion() string {
 	return fmt.Sprintf("tink %s (commit %s, built %s, %s)", version, commit, buildDate, runtime.Version())
 }
 
-func newDeployCmd() *cobra.Command {
-	var repoRoot, deployEnvPath, socket string
-	var dryRun bool
-
-	cmd := &cobra.Command{
-		Use:   "deploy",
-		Short: "Converge this host to its declared platform state (capability zero)",
-		Long: `deploy provisions and reconciles the platform's own infrastructure —
-storage volumes, profiles, the ingress/authelia/incus-ui instances, and the
-daemon's OIDC/authorization config — the same job incus-host/scripts/deploy.sh
-originally did, ported faithfully (including its existing behavior of
-unconditionally recreating incus-ui/authelia/ingress on every run, not just
-the first). Its config templates now live in this repo's own configs/
-directory rather than a separate incus-host checkout -- see configs/README.md.
-
-Profiles, storage volumes, and instance existence/deletion go through
-Incus's own Go client; registries and instance launch still shell out to
-the incus CLI -- remotes are a client-config concept with no daemon API to
-call instead, and launch means resolving an OCI image from a named remote,
-which isn't a single clean API call.
-
-Use --dry-run to compute and report every action without touching the
-daemon, the crontab, or any instance.`,
-		PreRunE: refuseUnderRemote("tink deploy"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if deployEnvPath == "" {
-				deployEnvPath = repoRoot + "/deploy.env"
-			}
-			cfg, err := bootstrap.LoadConfig(deployEnvPath)
-			if err != nil {
-				return err
-			}
-			result, err := bootstrap.Run(bootstrap.Options{
-				RepoRoot: repoRoot,
-				Config:   cfg,
-				DryRun:   dryRun,
-				Socket:   socket,
-			})
-			for _, action := range result.Actions {
-				fmt.Fprintln(cmd.OutOrStdout(), action)
-			}
-			return err
-		},
-	}
-
-	cmd.Flags().StringVar(&repoRoot, "repo-root", "configs", "path to the config templates (this repo's own configs/ by default)")
-	cmd.Flags().StringVar(&deployEnvPath, "deploy-env", "", "path to deploy.env (default: <repo-root>/deploy.env)")
-	cmd.Flags().StringVar(&socket, "socket", "", "Incus daemon unix socket path (default: Incus's own resolution)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "compute and report every action without applying anything")
-	return cmd
-}
-
 func newRunCmd() *cobra.Command {
 	opts := dockerrun.DefaultOptions()
 
@@ -219,7 +161,7 @@ equivalents, and docker logs specifically has no Incus equivalent to
 translate to at all.
 
 Use --dry-run to compute and print the plan without creating or
-starting anything, matching tink deploy's existing convention.
+starting anything.
 
 --incus-config and --incus-device are the escape hatch: Incus's own vocabulary, for anything
 the flags above do not say (memory and cpu limits, sysctls, host devices, a tmpfs, privileged...).
@@ -317,8 +259,8 @@ none, and when the helper is not well. See docs/volume-backup.md and docs/helper
 For an instance, profile, storage volume, network or project that already
 exists, plan also says what it carries that the stack does not declare (devices,
 config keys and, for an instance, profiles), on a line that starts "not in the
-stack". It changes nothing and removes nothing; Incus's and tink's own keys are
-not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
+stack". They were not put there by this stack, so nothing is changed or removed
+because of them; Incus's and tink's own keys are not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			stack, err := flags.prepare(cmd, args)
@@ -358,7 +300,6 @@ not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 			}
 			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
 			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
-			noteEgress(cmd.OutOrStdout(), resources)
 			return nil
 		},
 	}
@@ -432,7 +373,6 @@ See docs/ownership.md.`, resolve.DefaultFile),
 			}
 			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
 			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
-			noteEgress(cmd.OutOrStdout(), resources)
 			return err
 		},
 	}
@@ -494,9 +434,6 @@ func newDaemonRunCmd() *cobra.Command {
 	var jobsDir, timezone string
 	var statusInstance, statusVolume, statusPool, statusProject string
 	var statusHeartbeat time.Duration
-	var reconcileDNS, reconcileDerived bool
-	var reconcileSites []string
-	var reconcileResync time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -515,10 +452,6 @@ Each worker is isolated: one that crashes is logged and restarted, and does not 
 With --remote (or $TINK_REMOTE) the daemon manages that server over its API, which is how the helper runs: a client of
 its own host.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if reconcileDNS && reconcileDerived {
-				// both would write the dns helper's records
-				return fmt.Errorf("--reconcile-dns and --reconcile-derived both keep the dns helper's records, so they cannot run together: --reconcile-derived keeps every stamped derived file, dns included; --reconcile-dns is for a site whose dns helper has no stamped file")
-			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			ro := daemon.RunOptions{}
@@ -569,12 +502,6 @@ its own host.`,
 					Redactor:          redactor,
 				}
 			}
-			switch {
-			case reconcileDerived:
-				ro.Reconciler = derivedReconciler(socket, reconcileSites, reconcileResync)
-			case reconcileDNS:
-				ro.Reconciler = dnsReconciler(socket, reconcileSites, reconcileResync)
-			}
 			return daemon.Run(ctx, cmd.OutOrStdout(), ro)
 		},
 	}
@@ -583,28 +510,12 @@ its own host.`,
 	cmd.Flags().StringVar(&jobsDir, "jobs", "", "directory the backup scheduler queues jobs in and the executor runs them from (required)")
 	cmd.Flags().StringVar(&timezone, "timezone", "", "time zone schedules are evaluated in, e.g. America/Denver (default: this machine's)")
 	cmd.Flags().DurationVar(&schedulerInterval, "scheduler-interval", time.Minute, "how often the scheduler looks for due copies")
-	cmd.Flags().BoolVar(&reconcileDNS, "reconcile-dns", false, "also keep the dns helper's generated records in step with the published names, woken by Incus events (off by default; see docs/helper.md)")
-	cmd.Flags().BoolVar(&reconcileDerived, "reconcile-derived", false, "also keep every stamped derived file (the proxy's routes, the sign-on helper's rules, the dns records, the mesh view) in step with the published names, woken by Incus events; not with --reconcile-dns (off by default; see docs/helper.md)")
-	cmd.Flags().StringSliceVar(&reconcileSites, "reconcile-site", nil, "the site --reconcile-dns or --reconcile-derived keeps; repeat for more (default: the unnamed site)")
-	cmd.Flags().DurationVar(&reconcileResync, "reconcile-resync", 5*time.Minute, "the longest --reconcile-dns or --reconcile-derived goes between full passes, whatever the events say")
 	cmd.Flags().StringVar(&statusVolume, "status-volume", "", "publish a status document on this custom volume's config (user.tink.outcome.helper.status), so `tink helper status` and `plan` can see this daemon; the helper's instance points at the volume (user.tink.outcome.helper.status-volume), and the helper holds no right to edit an instance")
 	cmd.Flags().StringVar(&statusPool, "status-pool", "default", "the storage pool of --status-volume")
 	cmd.Flags().StringVar(&statusInstance, "status-instance", "", "publish a status document on this instance's own config instead (user.tink.outcome.helper.status): the way helpers installed before the status volume do; not with --status-volume")
 	cmd.Flags().StringVar(&statusProject, "status-project", "", "the project of --status-volume, or of --status-instance (default: the connection's own)")
 	cmd.Flags().DurationVar(&statusHeartbeat, "status-heartbeat", helper.DefaultHeartbeat, "how often the status document is written when nothing in it has changed")
 	return cmd
-}
-
-// refuseUnderRemote is the PreRunE of every command that works on the host's own filesystem or processes (it
-// provisions the machine it runs on, or reads a path inside a storage pool). Pointed at a remote server it would
-// act on the wrong machine, or on a path that does not exist there, so it says so instead.
-func refuseUnderRemote(what string) func(*cobra.Command, []string) error {
-	return func(*cobra.Command, []string) error {
-		if incusapi.IsRemote() {
-			return fmt.Errorf("%s works on the host it runs on, and tink is pointed at the remote %q (--remote or $TINK_REMOTE): run it on that host, or unset the remote", what, incusapi.Remote())
-		}
-		return nil
-	}
 }
 
 // interruptContext is parent that ends on the first Ctrl-C (or SIGTERM). The signal is then handed back to its default action, so a second

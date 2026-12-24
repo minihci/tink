@@ -1,7 +1,7 @@
 // Package resolve is tink's resolver: a lightweight, tink-native version of the
 // resolver half of the architecture in docs/resolver-architecture.md --
 // scoped deliberately to what this platform actually uses (project,
-// profile, storage-volume, instance, file, incus, image, exec, network, network-acl, and the declaration-only backup-target and publish), stateless
+// profile, storage-volume, instance, file, incus, image, exec, network, network-acl, and the declaration-only backup-target), stateless
 // (diffs live Incus state directly, no separate state file to protect
 // secrets in) with one narrow, explicit exception -- an exec resource
 // with no observable Check falls back to a Triggers hash recorded on its
@@ -20,7 +20,7 @@
 // The resolver knows about kinds, never about capabilities (docs/roadmap.md, "Three extension points"): a capability reaches it through one of
 // three things, and the resolver imports none of the capabilities (TestTheConvergerImportsNoCapability fails if it does). A kind is decoded,
 // validated, planned and applied here (yaml.go, validate.go, plan.go, apply.go). A pass derives something into the resources (applyStackProject,
-// derivePublishStamps, volumeBackupConfig). A check returns findings beside the resource they concern (decideVolume's warnings).
+// volumeBackupConfig). A check returns findings beside the resource they concern (decideVolume's warnings).
 //
 // Where a pass or a check is a capability's own knowledge, the resolver asks it through an interface that a package importing nothing of tink's
 // declares, and the capability registers itself with. Today that is backup: backupext holds the shape of a storage volume's backup block and the
@@ -59,9 +59,8 @@ const (
 	KindImage         Kind = "image"
 	KindExec          Kind = "exec"
 	KindBackupTarget  Kind = "backup-target"
-	KindStack         Kind = "stack"   // the stack's own name; metadata, not a resource (see StackName)
-	KindHelper        Kind = "helper"  // the daemon helper (an Incus instance running `tink daemon run`): adopted when present, installed when not (see helperkind.go)
-	KindPublish       Kind = "publish" // a name in the site's zone that shows one offer of an instance to named groups; a declaration `tink join` reads, never converged (see publish.go)
+	KindStack         Kind = "stack"  // the stack's own name; metadata, not a resource (see StackName)
+	KindHelper        Kind = "helper" // the daemon helper (an Incus instance running `tink daemon run`): adopted when present, installed when not (see helperkind.go)
 )
 
 // kindPriority orders resource creation by type, matching the same
@@ -84,7 +83,6 @@ var kindPriority = map[Kind]int{
 	KindBackupTarget:  0, // pure declaration: nothing to create, but volumes refer to it
 	KindStack:         0, // metadata: kept out of the graph, only here so the kind is known
 	KindHelper:        2,
-	KindPublish:       0, // a declaration read by `tink join`: kept out of the graph like the stack, only here so the kind is known
 	KindProfile:       1,
 	KindStorageVolume: 1,
 	KindIncus:         1,
@@ -140,11 +138,6 @@ type Resource struct {
 	// apply --adopt` does it once) or OwnershipAdoptOnApply (every apply does). See ownership.go.
 	Ownership string
 
-	// Publish-only (see publish.go): Instance is the instance that makes the offer, Offer is which of its offers is shown, and Allow lists the GROUPS
-	// that may use it. Name is the host label: the published name is Name plus the dns helper's zone.
-	Offer string
-	Allow []string
-
 	// Helper-only (see helperkind.go): the network the helper's NIC joins, the time zone its schedules are evaluated in, and the Incus remotes the stack says it
 	// must be able to reach. Image and Pool are shared with other kinds; the helper's instance name is Name, and its project defaults to helper.DefaultProject.
 	Network  string
@@ -153,39 +146,9 @@ type Resource struct {
 	// Authz is what the stack asks of the daemon's certificate: AuthzNarrow, or empty for nothing asked (helperauthz.go).
 	Authz string
 
-	// Site (stack-only) is the site the stack belongs to: the group of stacks whose helpers and publishes the join reads together. Empty is the unnamed
-	// site. See site.go.
-	Site string
-
-	// Stack-only (see stacknetwork.go and internal/derive): `network: own` asks tink to give the stack a bridge of its own, an ACL on it, and the
-	// static address of each app that is published. Network is "own" or empty on a stack. NetworkPool is the range the bridge's subnet is taken from
-	// (an IPv4 CIDR; default DefaultNetworkPool) and NetworkPrefix the length of that subnet (default DefaultNetworkPrefix); both need network: own.
-	NetworkPool   string
-	NetworkPrefix int
-
-	// EgressMode (stack-only, written `egress:`) is what a stack's apps may send out: EgressNone (the default) or EgressOpen. It needs network: own, because it is
-	// a setting of the derived bridge (internal/derive): open sets the bridge's default egress action to allow, none sets it to reject. On a network-ACL the same
-	// key, `egress:`, is the list of rules (Egress below). See stack.go.
-	EgressMode string
-
 	// File-only: push Content to Path inside the named Instance.
 	Instance string
 	Path     string
-
-	// Derive (file-only) names a rendering of the join that tink writes into Content before the stack is planned (internal/derive): DeriveCaddy
-	// for the proxy's routes, DeriveSSO for the sign-on helper's rules. Content (or source_path) is the file around it, and holds a region marked
-	// DeriveBegin and DeriveEnd, which is replaced; see FillDerived.
-	Derive string
-
-	// AdoptExisting and AllowEmpty (file-only, with Derive) lift the two refusals that protect a derived file. A derived file is tink's only where it
-	// carries the DeriveBegin line; one that exists without it, with lines in it, is not replaced until AdoptExisting says so (set it once, then remove
-	// it). A rendering with nothing in it does not empty a region that has lines in it until AllowEmpty says that is meant. See guardDerived.
-	AdoptExisting bool
-	AllowEmpty    bool
-
-	// DerivedZone (file-only, set by internal/derive for derive: mesh) is the zone of the names tink writes into a whole-file rendering. A record in
-	// the live file outside it is not one tink wrote; see guardRecords. Not read from a stack file.
-	DerivedZone string
 
 	Content string
 
@@ -358,15 +321,9 @@ type Resource struct {
 
 	// Network-ACL-only: the rules, in the order they were declared, with Incus's own field names. A nil list is "not declared" and leaves the
 	// live rules of that direction alone; an empty one is "declared, and there are none". See networkacl.go. The direction is from the NIC's
-	// point of view, which is Incus's meaning and not tink's ingress proxy.
+	// point of view, which is Incus's meaning.
 	Ingress []api.NetworkACLRule
 	Egress  []api.NetworkACLRule
-
-	// DeriveIngress (network-ACL-only) says the ingress rules are not written here: tink works them out from the publishes whose apps sit on a
-	// network that attaches this ACL, and fills Ingress before the stack is planned (internal/derive). The direction is then always declared, an
-	// empty list when nothing is published, so a publish that is removed takes its rule with it; written by hand, a missing `ingress:` would leave
-	// the rule in place. Mutually exclusive with Ingress.
-	DeriveIngress bool
 
 	Config  map[string]string
 	Devices map[string]map[string]string

@@ -107,7 +107,7 @@ func TestJudgeStatusSaysWhatEvaluateSaysAboutTheDocument(t *testing.T) {
 }
 
 func reconcile(what, resource string, state string) observe.Record {
-	return observe.Record{What: what, Resource: resource, Site: "home", State: state, Reason: "a fixed phrase", Since: instant.At(t0.Add(-time.Hour))}
+	return observe.Record{What: what, Resource: resource, State: state, Reason: "a fixed phrase", Since: instant.At(t0.Add(-time.Hour))}
 }
 
 func judged(t *testing.T, mut func(*Status)) Report {
@@ -122,10 +122,10 @@ func TestABlockedOrFailingReconcileDegradesAndASkippedOrConvergedOneDoesNot(t *t
 		health Health
 		line   string
 	}{
-		{"a blocked derived file", reconcile("derived", "ingress-routes", observe.Blocked), Degraded, "derived/ingress-routes (home) is blocked: a fixed phrase"},
-		{"a failing derived file", reconcile("derived", "ingress-routes", observe.Failing), Degraded, "derived/ingress-routes (home) is failing: a fixed phrase"},
-		{"a blocked dns reconcile", reconcile("dns", "", observe.Blocked), Degraded, "dns (home) is blocked"},
-		{"a failing dns reconcile", reconcile("dns", "", observe.Failing), Degraded, "dns (home) is failing"},
+		{"a blocked derived file", reconcile("derived", "ingress-routes", observe.Blocked), Degraded, "derived/ingress-routes is blocked: a fixed phrase"},
+		{"a failing derived file", reconcile("derived", "ingress-routes", observe.Failing), Degraded, "derived/ingress-routes is failing: a fixed phrase"},
+		{"a blocked dns reconcile", reconcile("dns", "", observe.Blocked), Degraded, "dns is blocked"},
+		{"a failing dns reconcile", reconcile("dns", "", observe.Failing), Degraded, "dns is failing"},
 		{"a skipped derived file is information: no stamped file, or the instance is not running", reconcile("derived", "ingress-routes", observe.Skipped), Healthy, ""},
 		{"a converged derived file", reconcile("derived", "ingress-routes", observe.Converged), Healthy, ""},
 	} {
@@ -198,7 +198,7 @@ func TestAFailedJobDoesNotHideAStaleHelper(t *testing.T) {
 func TestEveryFindingHasAFixedReasonAndTheSeverityOfTheHealthItGives(t *testing.T) {
 	known := map[string]bool{}
 	for _, r := range []string{ReasonNotRunning, ReasonStale, ReasonCertificateNotTrusted, ReasonStatusVolumeUnreadable, ReasonStatusUnreadable, ReasonNoStatus,
-		ReasonNoWriteTime, ReasonNoHeartbeat, ReasonVolumeSkipped, ReasonCopyFailing, ReasonDerivedBlocked, ReasonDerivedFailing, ReasonDNSBlocked, ReasonDNSFailing,
+		ReasonNoWriteTime, ReasonNoHeartbeat, ReasonVolumeSkipped, ReasonCopyFailing, ReasonReconcileBlocked, ReasonReconcileFailing, ReasonReconcileBlocked, ReasonReconcileFailing,
 		ReasonReconcileBlocked, ReasonReconcileFailing, ReasonJobFailed, ReasonDraining} {
 		known[r] = true
 	}
@@ -233,9 +233,9 @@ func TestEachKindOfProblemHasItsReasonItsSubjectAndADetailForAPerson(t *testing.
 	want := []struct{ reason, subject, detail string }{
 		{ReasonVolumeSkipped, "backup/tenant/lib", "tenant/lib is skipped: policy of a newer protocol"},
 		{ReasonCopyFailing, "backup/lib", "the copy of lib to nas is failing, 7 in a row"},
-		{ReasonDerivedBlocked, "derived/ingress-routes", "derived/ingress-routes (home) is blocked: a fixed phrase"},
-		{ReasonDNSFailing, "dns", "dns (home) is failing: a fixed phrase"},
-		{ReasonReconcileBlocked, "other/x", "other/x (home) is blocked: a fixed phrase"},
+		{ReasonReconcileBlocked, "derived/ingress-routes", "derived/ingress-routes is blocked: a fixed phrase"},
+		{ReasonReconcileFailing, "dns", "dns is failing: a fixed phrase"},
+		{ReasonReconcileBlocked, "other/x", "other/x is blocked: a fixed phrase"},
 		{ReasonJobFailed, "instance/tink-helper/helper", "the last job (j3) failed 1m ago"},
 		{ReasonDraining, "instance/tink-helper/helper", "draining: it is not starting new work"},
 	}

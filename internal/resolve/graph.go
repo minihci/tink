@@ -17,21 +17,6 @@ func Levels(resources []Resource) ([][]Resource, error) {
 	if _, err := StackName(resources); err != nil {
 		return nil, err
 	}
-	applyStackSite(resources) // needs a single stack name, so after the check above
-	if err := validatePublishNames(resources); err != nil {
-		return nil, err
-	}
-	// A publish is stamped onto its instance's desired config, so the instance plan converges it (publishstamp.go). Before the graph below is built from the
-	// resources, because it hands out copies of them.
-	if err := derivePublishStamps(resources); err != nil {
-		return nil, err
-	}
-	// A file that says derive: is stamped onto its instance in the same way (derivestamp.go).
-	if err := deriveFileStamps(resources); err != nil {
-		return nil, err
-	}
-	// and so is a network ACL that derives its ingress rules, on the ACL itself.
-	deriveACLStamps(resources)
 	// The stack's name is metadata, not something to plan: it is skipped below, in place, because the passes after this
 	// one update the caller's resources (project inheritance, image aliases) and callers rely on that.
 	all := make(map[string]*Resource, len(resources))

@@ -21,8 +21,8 @@ stack that describes the same app to stdout. It is "tink run" for a compose file
 environment, restart and user is the same one, so a port means the same thing in both.
 
 What it writes is a starting point for you to keep and edit. Nothing reads the compose file again.
-It carries what the compose file says about the app and nothing about your site: no network, address, project,
-published name or backup policy. A comment marks each volume's missing backup answer; "tink plan" warns until you give one.
+It carries what the compose file says about the app and nothing about your server: no network, address, project
+or backup policy. A comment marks each volume's missing backup answer; "tink plan" warns until you give one.
 
 It supports the keys the install instructions of popular projects use (image, restart, volumes, ports, environment,
 env_file, depends_on, user, entrypoint, privileged, devices, tmpfs, shm_size) and refuses the rest, naming the key and

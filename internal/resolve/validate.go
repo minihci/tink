@@ -32,26 +32,16 @@ var fieldOwners = map[string][]Kind{
 	"AllowDisruption": {KindNetwork},
 	"Ingress":         {KindNetworkACL},
 	"Egress":          {KindNetworkACL},
-	"DeriveIngress":   {KindNetworkACL},
 	"Devices":         {KindProfile, KindInstance},
 	"Defaults":        {KindStack},
-	"Instance":        {KindFile, KindExec, KindPublish},
+	"Instance":        {KindFile, KindExec},
 	"Ownership":       {KindStack},
-	"Site":            {KindStack},
-	"Offer":           {KindPublish},
-	"Network":         {KindHelper, KindStack},
-	"NetworkPool":     {KindStack},
-	"NetworkPrefix":   {KindStack},
-	"EgressMode":      {KindStack},
+	"Network":         {KindHelper},
 	"Timezone":        {KindHelper},
 	"Remotes":         {KindHelper},
 	"Authz":           {KindHelper},
-	"Allow":           {KindPublish},
 	"Path":            {KindFile},
 	"Content":         {KindFile},
-	"Derive":          {KindFile},
-	"AdoptExisting":   {KindFile},
-	"AllowEmpty":      {KindFile},
 	"Seed":            {KindFile},
 	"Restart":         {KindFile, KindInstance},
 	"OnImageChange":   {KindInstance},
@@ -104,9 +94,6 @@ func Validate(r Resource) error {
 	if err := validateBackupTarget(r); err != nil {
 		return err
 	}
-	if err := validateDerivedFile(r); err != nil {
-		return err
-	}
 	if err := validateStack(r); err != nil {
 		return err
 	}
@@ -123,9 +110,6 @@ func Validate(r Resource) error {
 		return err
 	}
 	if err := validateNetworkACL(r); err != nil {
-		return err
-	}
-	if err := validatePublish(r); err != nil {
 		return err
 	}
 	if err := validateHelper(r); err != nil {

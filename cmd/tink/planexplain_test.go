@@ -51,28 +51,7 @@ image: local-image
 
 func TestExplainOfAStackThatNeedsNothing(t *testing.T) {
 	out, _, err := explainOf(t, "kind: stack\nname: plain\n---\nkind: instance\nname: app\nimage: local-image\n")
-	if err != nil || !strings.Contains(out, "nothing was derived") {
+	if err != nil || !strings.Contains(out, "no pass changed anything") {
 		t.Errorf("err %v, out:\n%s", err, out)
-	}
-}
-
-// A pass that needs the server says so and stops, and the passes before it are still shown.
-func TestExplainStopsAtAPassThatNeedsTheServer(t *testing.T) {
-	out, _, err := explainOf(t, `kind: stack
-name: site
-network: own
-defaults:
-  instance:
-    config: {boot.autostart: "true"}
----
-kind: instance
-name: app
-image: local-image
-`)
-	if err == nil || !strings.Contains(err.Error(), "none is connected") {
-		t.Fatalf("err = %v", err)
-	}
-	if !strings.Contains(out, "defaults\n") || !strings.Contains(out, "the next one stopped") {
-		t.Errorf("the passes that ran should be shown:\n%s", out)
 	}
 }

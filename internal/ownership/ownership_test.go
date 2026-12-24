@@ -126,12 +126,6 @@ func TestTheStampIsIntent(t *testing.T) {
 
 func TestClassOfIsAPrefixTest(t *testing.T) {
 	for key, want := range map[string]Class{
-		// facts: the short list, and nothing else
-		"user.tink.role":             Fact,
-		"user.tink.leg.eth0":         Fact,
-		"user.tink.offer.web.port":   Fact,
-		"user.tink.offer.web.listen": Fact,
-		"user.tink.dns.zone":         Fact,
 		// intent
 		"user.tink.intent.stack":          Intent,
 		"user.tink.intent.resource":       Intent,
@@ -147,12 +141,14 @@ func TestClassOfIsAPrefixTest(t *testing.T) {
 		"user.tink.outcome.helper":                    Outcome,
 		"user.tink.outcome.helper.status":             Outcome,
 		"user.tink.outcome.run.command":               Outcome,
-		// not tink's to classify: Incus's, a person's own, and names that only look like a class or a fact
+		// not tink's to classify: Incus's, a person's own (the keys the publishing of versions before 0.3 read are a person's now), and names that
+		// only look like a class
+		"user.tink.role":        Unclassified,
+		"user.tink.leg.eth0":    Unclassified,
+		"user.tink.dns.zone":    Unclassified,
 		"volatile.uuid":         Unclassified,
 		"user.note":             Unclassified,
 		"user.tink.stack":       Unclassified,
-		"user.tink.roles":       Unclassified,
-		"user.tink.dns.zones":   Unclassified,
 		"user.tink.intent":      Unclassified,
 		"user.tink.outcome":     Unclassified,
 		"user.tink.example.key": Unclassified,

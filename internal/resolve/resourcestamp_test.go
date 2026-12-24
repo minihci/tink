@@ -40,7 +40,7 @@ func (f *ownFake) writes() int {
 
 func allKinds() []Kind {
 	return []Kind{KindProject, KindNetwork, KindNetworkACL, KindProfile, KindStorageVolume, KindInstance, KindFile, KindIncus, KindImage, KindExec,
-		KindBackupTarget, KindStack, KindHelper, KindPublish}
+		KindBackupTarget, KindStack, KindHelper}
 }
 
 func TestTheAddressOfEachDeclaredKind(t *testing.T) {

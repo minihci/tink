@@ -3,7 +3,7 @@
 // `tink plan` and `tink plan apply` (and the `plan explain` that is to come) all call Prepare, so the order of the passes is written
 // down once.
 //
-// The order is not a detail. Most passes change the resources in place (the stack's default project, image names, the publish stamps,
+// The order is not a detail. Most passes change the resources in place (the stack's default project, image names,
 // project inheritance), and each one reads what the passes before it left. The sequence is:
 //
 //  1. load the files (which also gives every resource the stack's default project);
@@ -13,14 +13,10 @@
 //     default is never a surprise to a later pass. It needs no server, so a bad `defaults:` fails before a connection is made;
 //  3. expand ${secret:NAME} references, so nothing after this point sees a reference, and nothing before it holds a value;
 //  4. connect to the server, once, for everything that follows (the commands reuse the connection for planning or applying);
-//  5. derive what the stack leaves to tink (internal/derive), which needs the server's view of the platform, in three passes: a bridge of its own, its
-//     ACL and the static address of each published app for a stack that says `network: own`; then the ingress rules of every ACL that says
-//     derive_ingress; then the region of every file that says derive:. They come before the graph is built, because the graph and every check
-//     read the derived values as if they had been written, and they read no secret, so they can sit after the secrets pass;
-//  6. qualify each instance's image the way Incus resolves it, which needs the server and must come before the graph is built;
-//  7. build the dependency levels (resolve.Levels), which applies the passes inside the resolver in their own fixed order.
+//  5. qualify each instance's image the way Incus resolves it, which needs the server and must come before the graph is built;
+//  6. build the dependency levels (resolve.Levels), which applies the passes inside the resolver in their own fixed order.
 //
-// A command that reads a stack's files and never plans them (`tink join`, `tink volume backup`) calls Load, which is passes 1 and 2, so that it sees
+// A command that reads a stack's files and never plans them (`tink backup`) calls Load, which is passes 1 and 2, so that it sees
 // the same resources `plan` does.
 //
 // A new pass is added to the list in prepare, in the place its inputs require, and every command that prepares a stack has it.
@@ -32,7 +28,6 @@ import (
 
 	incus "github.com/lxc/incus/v7/client"
 
-	"github.com/minihci/tink/internal/derive"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/resolve"
 	"github.com/minihci/tink/internal/secrets"
@@ -51,8 +46,8 @@ type Request struct {
 	Notice func(line string)
 	// Trace, when set, is told what each pass was handed and what it left (see Tracer). `tink plan explain` is the one user. Nil costs nothing.
 	Trace Tracer
-	// NoServerOK lets the passes run without a server when none can be reached: the ones that read it (a bridge of the stack's own, the derived
-	// files) fail with a message that says so, the images are left as written, and the rest runs. For commands that only look at the stack.
+	// NoServerOK lets the passes run without a server when none can be reached: the images are left as written, and the rest runs. For
+	// commands that only look at the stack.
 	NoServerOK bool
 }
 
@@ -96,35 +91,25 @@ type steps struct {
 	defaults func(resources []resolve.Resource) ([]resolve.Resource, error)
 	secrets  func(resources []resolve.Resource, req Request) ([]resolve.Resource, error)
 	connect  func(socket string) (incus.InstanceServer, error)
-	// the derive stage's passes (internal/derive), each named so that a tracer can say which one made a change
-	ownNetwork   func(server incus.InstanceServer, resources []resolve.Resource) ([]resolve.Resource, []string, error)
-	aclRules     func(server incus.InstanceServer, resources []resolve.Resource) ([]string, error)
-	derivedFiles func(server incus.InstanceServer, resources []resolve.Resource) ([]string, error)
-	qualify      func(server incus.InstanceServer, resources []resolve.Resource) ([]string, error)
-	levels       func(resources []resolve.Resource) ([][]resolve.Resource, error)
+	qualify  func(server incus.InstanceServer, resources []resolve.Resource) ([]string, error)
+	levels   func(resources []resolve.Resource) ([][]resolve.Resource, error)
 }
 
 // The names of the passes, as a Tracer is told them.
 const (
-	PassDefaults     = "defaults"
-	PassSecrets      = "secrets"
-	PassOwnNetwork   = "network: own"
-	PassACLRules     = "ingress rules"
-	PassDerivedFiles = "derived files"
-	PassImages       = "images"
+	PassDefaults = "defaults"
+	PassSecrets  = "secrets"
+	PassImages   = "images"
 )
 
 func defaultSteps() steps {
 	return steps{
-		load:         resolve.LoadFiles,
-		defaults:     resolve.ApplyDefaults,
-		secrets:      expandSecrets,
-		connect:      incusapi.Connect,
-		ownNetwork:   derive.OwnNetwork,
-		aclRules:     derive.ACLRules,
-		derivedFiles: derive.DerivedFiles,
-		qualify:      resolve.QualifyImages,
-		levels:       resolve.Levels,
+		load:     resolve.LoadFiles,
+		defaults: resolve.ApplyDefaults,
+		secrets:  expandSecrets,
+		connect:  incusapi.Connect,
+		qualify:  resolve.QualifyImages,
+		levels:   resolve.Levels,
 	}
 }
 
@@ -168,17 +153,7 @@ func prepare(req Request, s steps) (*Prepared, error) {
 			return nil, fmt.Errorf("connecting to incus: %w", err)
 		}
 		server = nil
-		say([]string{fmt.Sprintf("no server: %v; whatever reads the server cannot be derived, and images are left as written", err)})
-	}
-	// before the graph is built, and before the images are qualified: they fill values that the graph and the checks must see as written
-	if err := pass(PassOwnNetwork, func() (n []string, err error) { resources, n, err = s.ownNetwork(server, resources); return }); err != nil {
-		return nil, err
-	}
-	if err := pass(PassACLRules, func() ([]string, error) { return s.aclRules(server, resources) }); err != nil {
-		return nil, err
-	}
-	if err := pass(PassDerivedFiles, func() ([]string, error) { return s.derivedFiles(server, resources) }); err != nil {
-		return nil, err
+		say([]string{fmt.Sprintf("no server: %v; images are left as written", err)})
 	}
 	// before the graph is built: it rewrites each instance's image: to the form Incus resolves
 	if server != nil {

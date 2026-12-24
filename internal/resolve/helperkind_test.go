@@ -284,7 +284,7 @@ func TestAMalformedHelperIsRejectedAtLoad(t *testing.T) {
 		{"an empty remote name", "kind: helper\nname: helper\nremotes: [\"\"]\n", "empty name"},
 		{"a field of another kind", "kind: helper\nname: helper\ncontent: x\n", `does not use field "Content"`},
 		{"timezone on an instance", "kind: instance\nname: a\nimage: docker-oci:x:1\ntimezone: UTC\n", `does not use field "Timezone"`},
-		{"remotes on a publish", "kind: publish\nname: a\ninstance: a\noffer: web\nallow: [f]\nremotes: [x]\n", `does not use field "Remotes"`},
+		{"remotes on a profile", "kind: profile\nname: a\nremotes: [x]\n", `does not use field "Remotes"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -307,16 +307,16 @@ func TestPlanHelperWarnsForEachNewDegradedCase(t *testing.T) {
 		detail string
 	}{
 		{"a blocked derived file", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: observe.Blocked, Reason: "a derived-file stamp cannot be read", Since: at}}
-		}, helper.ReasonDerivedBlocked, "the daemon helper is degraded: derived/ingress-routes (home) is blocked: a derived-file stamp cannot be read"},
+			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Blocked, Reason: "a derived-file stamp cannot be read", Since: at}}
+		}, helper.ReasonReconcileBlocked, "the daemon helper is degraded: derived/ingress-routes is blocked: a derived-file stamp cannot be read"},
 		{"a failing dns reconcile", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "dns", Site: "home", State: observe.Failing, Reason: "the server could not be reached", Since: at}}
-		}, helper.ReasonDNSFailing, "the daemon helper is degraded: dns (home) is failing: the server could not be reached"},
+			s.States = []observe.Record{{What: "dns", State: observe.Failing, Reason: "the server could not be reached", Since: at}}
+		}, helper.ReasonReconcileFailing, "the daemon helper is degraded: dns is failing: the server could not be reached"},
 		{"a failed last job", func(s *helper.Status) {
 			s.LastJob = &helper.LastJob{ID: "j1", State: "failed", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}
 		}, helper.ReasonJobFailed, "the daemon helper is degraded: the last job (j1) failed 5m ago"},
 		{"a skipped derived file", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: observe.Skipped, Reason: "the instance is not running", Since: at}}
+			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Skipped, Reason: "the instance is not running", Since: at}}
 		}, "", ""},
 		{"a cancelled last job", func(s *helper.Status) {
 			s.LastJob = &helper.LastJob{ID: "j2", State: "cancelled", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}

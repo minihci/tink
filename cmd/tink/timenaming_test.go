@@ -153,7 +153,6 @@ func TestNoJSONFieldOrStampKeyIsABareTimeWord(t *testing.T) {
 // it, with the format it comes from; a key that is not here is tink's own and has no underscore.
 var externalKeys = map[string]map[string]string{
 	"internal/imageconfig/imageconfig.go": {"access_token": "the token response of a container registry's token service"},
-	"internal/mesh/headscale/users.go":    {"display_name": "the Headscale REST API's user object"},
 }
 
 // underscoreKeyProblems parses one Go source file and lists the JSON field names with an underscore that are not a key of another
@@ -272,9 +271,9 @@ func TestTheDocumentsTinkWritesHaveNoUnderscoreKeys(t *testing.T) {
 		States: []observe.Record{
 			{What: "backup", Resource: "lib", State: "skipped", Reason: "x", Since: when},
 			{What: "backup", Resource: "lib", Target: "t", State: "failing", Reason: "r", Since: when, FailedAt: when, Failures: 2},
-			{What: "derived", Resource: "ingress-routes", Site: "s", State: "failing", Reason: "r", Since: when},
+			{What: "derived", Resource: "ingress-routes", State: "failing", Reason: "r", Since: when},
 		},
-		Events:  []observe.Event{{Event: "healed", What: "derived", Resource: "ingress-routes", Site: "s", At: when}},
+		Events:  []observe.Event{{Event: "healed", What: "derived", Resource: "ingress-routes", At: when}},
 		LastJob: &helper.LastJob{ID: "j", State: "failed", FinishedAt: when}, Running: 1, Queued: 2, Draining: true,
 		Remotes: []helper.Remote{{Name: "host", Addr: "https://192.0.2.10:8443", Project: "default"}}}
 	stored, err := helper.Encode(status)

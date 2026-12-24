@@ -25,7 +25,7 @@ import (
 //
 // It returns the health those findings add up to (HealthOf), and the findings. Each is a warning, which is what degraded is: a document alone cannot say
 // the helper is down, because that is a matter of the time since it was written, and the instance. The subject of a finding is what the document calls
-// the thing ("backup/lib", "derived/ingress-routes"), and empty for a finding about the document or the helper as a whole: JudgeStatus does not know
+// the thing ("backup/lib"), and empty for a finding about the document or the helper as a whole: JudgeStatus does not know
 // which instance the document came from, so Evaluate names it.
 func JudgeStatus(st Status, now time.Time) (Health, []finding.Finding) {
 	var fs []finding.Finding
@@ -59,7 +59,7 @@ func JudgeStatus(st Status, now time.Time) (Health, []finding.Finding) {
 	return HealthOf(fs), fs
 }
 
-// subjectOf is the record's thing in the form the document gives it: what, then which ("backup/lib", "derived/ingress-routes"). The other end of a copy is
+// subjectOf is the record's thing in the form the document gives it: what, then which ("backup/lib"). The other end of a copy is
 // the detail's to say.
 func subjectOf(r observe.Record) string { return observe.Name(r.What, r.Resource, "") }
 
@@ -70,24 +70,15 @@ func reconcileReason(r observe.Record) string {
 	if !blocked && r.State != observe.Failing {
 		return ""
 	}
-	switch {
-	case r.What == "derived" && blocked:
-		return ReasonDerivedBlocked
-	case r.What == "derived":
-		return ReasonDerivedFailing
-	case r.What == "dns" && blocked:
-		return ReasonDNSBlocked
-	case r.What == "dns":
-		return ReasonDNSFailing
-	case blocked:
+	if blocked {
 		return ReasonReconcileBlocked
 	}
 	return ReasonReconcileFailing
 }
 
-// reconcileLine says one reconcile state that is blocked or failing: what it keeps, for which site, and the fixed reason the daemon gave.
+// reconcileLine says one reconcile state that is blocked or failing: what it keeps, and the fixed reason the daemon gave.
 func reconcileLine(r observe.Record) string {
-	line := fmt.Sprintf("%s (%s) is %s", r.Name(), observe.SiteName(r.Site), r.State)
+	line := fmt.Sprintf("%s is %s", r.Name(), r.State)
 	if r.Reason != "" {
 		line += ": " + r.Reason
 	}

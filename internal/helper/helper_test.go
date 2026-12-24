@@ -299,9 +299,9 @@ func TestADrainingHelperIsDegradedAndSaysHowToEndIt(t *testing.T) {
 // degraded. This replaced a test that said they were not judged yet; it is changed on purpose, by the health work.
 func TestHealthJudgesTheReconcileStatesAsWellAsTheBackupStates(t *testing.T) {
 	reconcileOnly := fresh(func(s *Status) {
-		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: observe.Blocked, Reason: "the file is not there", Since: instant.At(t0.Add(-time.Hour))}}
+		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Blocked, Reason: "the file is not there", Since: instant.At(t0.Add(-time.Hour))}}
 	})
-	if r := Evaluate(found("Running", reconcileOnly), t0); r.Health != Degraded || !strings.Contains(r.Summary(), "derived/ingress-routes (home) is blocked: the file is not there") {
+	if r := Evaluate(found("Running", reconcileOnly), t0); r.Health != Degraded || !strings.Contains(r.Summary(), "derived/ingress-routes is blocked: the file is not there") {
 		t.Errorf("a blocked derived file: %s %v", r.Health, r.Details())
 	}
 	both := fresh(func(s *Status) {
@@ -312,7 +312,7 @@ func TestHealthJudgesTheReconcileStatesAsWellAsTheBackupStates(t *testing.T) {
 	})
 	r := Evaluate(found("Running", both), t0)
 	if r.Health != Degraded || !strings.Contains(r.Summary(), "lib is skipped: policy of a newer protocol") || !strings.Contains(r.Summary(), "the copy of lib to nas is failing, 2 in a row") ||
-		!strings.Contains(r.Summary(), "derived/ingress-routes (the unnamed site) is failing: r") {
+		!strings.Contains(r.Summary(), "derived/ingress-routes is failing: r") {
 		t.Errorf("%s: %s", r.Health, r.Summary())
 	}
 }

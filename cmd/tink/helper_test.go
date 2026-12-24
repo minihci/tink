@@ -176,12 +176,12 @@ func TestStatusPrintsTheStatesAndTheRecentEvents(t *testing.T) {
 	st := goodStatus(func(s *helper.Status) {
 		s.States = []observe.Record{
 			{What: "backup", Resource: "lib", State: "skipped", Reason: "policy of protocol 2", Since: instant.At(helperNow.Add(-3 * time.Hour))},
-			{What: "derived", Resource: "ingress-routes", Site: "home", State: "converged", Since: instant.At(helperNow.Add(-26 * time.Hour))},
+			{What: "derived", Resource: "ingress-routes", State: "converged", Since: instant.At(helperNow.Add(-26 * time.Hour))},
 			{What: "dns", State: "blocked", Reason: "the apply was refused", Since: instant.At(helperNow.Add(-10 * time.Minute))},
 		}
 		s.Events = []observe.Event{
-			{Event: "healed", What: "derived", Resource: "ingress-routes", Site: "home", At: instant.At(helperNow.Add(-2 * time.Hour))},
-			{Event: "restarted", What: "derived", Resource: "ingress-routes", Site: "home", At: instant.At(helperNow.Add(-2 * time.Hour))},
+			{Event: "healed", What: "derived", Resource: "ingress-routes", At: instant.At(helperNow.Add(-2 * time.Hour))},
+			{Event: "restarted", What: "derived", Resource: "ingress-routes", At: instant.At(helperNow.Add(-2 * time.Hour))},
 		}
 	})
 	out, err := statusRun(t, instancesServer{all: []api.Instance{helperInstance("tink-helper", "helper", "Running", st)}}, "", "", false, false)
@@ -190,10 +190,10 @@ func TestStatusPrintsTheStatesAndTheRecentEvents(t *testing.T) {
 	}
 	for _, want := range []string{
 		"skipped:     lib: policy of protocol 2, since 2026-10-07 09:00 UTC (3h ago)",
-		"derived/ingress-routes (home): converged, since 2026-10-06 10:00 UTC (26h ago)",
-		"dns (the unnamed site): blocked (the apply was refused), since 2026-10-07 11:50 UTC (10m ago)",
-		"healed derived/ingress-routes (home), 2026-10-07 10:00 UTC (2h ago)",
-		"restarted derived/ingress-routes (home), 2026-10-07 10:00 UTC (2h ago)",
+		"derived/ingress-routes: converged, since 2026-10-06 10:00 UTC (26h ago)",
+		"dns: blocked (the apply was refused), since 2026-10-07 11:50 UTC (10m ago)",
+		"healed derived/ingress-routes, 2026-10-07 10:00 UTC (2h ago)",
+		"restarted derived/ingress-routes, 2026-10-07 10:00 UTC (2h ago)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the details must contain %q:\n%s", want, out)
@@ -545,16 +545,16 @@ var healthJudgementCases = []struct {
 	reason string
 }{
 	{"a blocked derived file", func(s *helper.Status) {
-		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: observe.Blocked, Reason: "a derived-file stamp cannot be read", Since: instant.At(helperNow.Add(-time.Hour))}}
-	}, 1, helper.ReasonDerivedBlocked},
+		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Blocked, Reason: "a derived-file stamp cannot be read", Since: instant.At(helperNow.Add(-time.Hour))}}
+	}, 1, helper.ReasonReconcileBlocked},
 	{"a failing dns reconcile", func(s *helper.Status) {
-		s.States = []observe.Record{{What: "dns", Site: "home", State: observe.Failing, Reason: "the server could not be reached", Since: instant.At(helperNow.Add(-time.Hour))}}
-	}, 1, helper.ReasonDNSFailing},
+		s.States = []observe.Record{{What: "dns", State: observe.Failing, Reason: "the server could not be reached", Since: instant.At(helperNow.Add(-time.Hour))}}
+	}, 1, helper.ReasonReconcileFailing},
 	{"a failed last job", func(s *helper.Status) {
 		s.LastJob = &helper.LastJob{ID: "j1", State: "failed", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}
 	}, 1, helper.ReasonJobFailed},
 	{"a skipped derived file is not a problem", func(s *helper.Status) {
-		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", Site: "home", State: observe.Skipped, Reason: "the instance is not running", Since: instant.At(helperNow.Add(-time.Hour))}}
+		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Skipped, Reason: "the instance is not running", Since: instant.At(helperNow.Add(-time.Hour))}}
 	}, 0, ""},
 	{"a cancelled last job is not a problem", func(s *helper.Status) {
 		s.LastJob = &helper.LastJob{ID: "j2", State: "cancelled", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}

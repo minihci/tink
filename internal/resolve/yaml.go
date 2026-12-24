@@ -49,10 +49,7 @@ type yamlResource struct {
 	// Network-ACL-only -- see Resource.Ingress. Incus's own rule type, so a rule pastes in from `incus network acl show` unchanged and an unknown
 	// rule field is as much a load error as an unknown resource field.
 	Ingress []api.NetworkACLRule `yaml:"ingress"`
-	Egress  yamlEgress           `yaml:"egress"` // a list of rules on a network-ACL, a word on a stack -- see yamlEgress
-
-	// DeriveIngress -- see Resource.DeriveIngress.
-	DeriveIngress bool `yaml:"derive_ingress"`
+	Egress  []api.NetworkACLRule `yaml:"egress"`
 
 	// Storage-volume-only -- see backupext.VolumeBackup.
 	Backup *yamlBackup `yaml:"backup"`
@@ -67,30 +64,15 @@ type yamlResource struct {
 	// Stack-only (see ownership.go): "explicit" (the default) or "adopt-on-apply".
 	Ownership string `yaml:"ownership"`
 
-	// Stack-only (see site.go): the site the stack belongs to.
-	Site string `yaml:"site"`
-
-	// Publish-only (see publish.go).
-	Offer string   `yaml:"offer"`
-	Allow []string `yaml:"allow"`
-
 	// Helper-only (see helperkind.go).
 	Network  string   `yaml:"network"`
 	Timezone string   `yaml:"timezone"`
 	Remotes  []string `yaml:"remotes"`
 	Authz    string   `yaml:"authz"`
 
-	// Stack-only -- see Resource.NetworkPool.
-	NetworkPool   string `yaml:"network_pool"`
-	NetworkPrefix int    `yaml:"network_prefix"`
-
-	Derive string `yaml:"derive"` // file-only -- see Resource.Derive
-	// File-only, with derive -- see Resource.AdoptExisting.
-	AdoptExisting bool   `yaml:"adopt_existing"`
-	AllowEmpty    bool   `yaml:"allow_empty"`
-	Seed          bool   `yaml:"seed"` // file-only -- see Resource.Seed
-	Content       string `yaml:"content"`
-	SourcePath    string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
+	Seed       bool   `yaml:"seed"` // file-only -- see Resource.Seed
+	Content    string `yaml:"content"`
+	SourcePath string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
 
 	// Shared between File and Instance -- see Resource.Restart's own doc
 	// comment.
@@ -191,30 +173,6 @@ type yamlVerify struct {
 	}
 }
 
-// yamlEgress is a document's `egress:`. On a network-ACL it is the list of egress rules (Incus's own rule type, read strictly like the ingress list); on a
-// stack it is a word, what the stack's apps may send out (Resource.EgressMode). Which one it is follows from the node, and validation then checks that the
-// kind may have it.
-type yamlEgress struct {
-	Rules []api.NetworkACLRule
-	Word  string
-}
-
-func (e *yamlEgress) UnmarshalYAML(node *yaml.Node) error {
-	switch node.Kind {
-	case yaml.ScalarNode:
-		return node.Decode(&e.Word)
-	case yaml.SequenceNode:
-		// Load with WithKnownFields, as the ingress list is decoded: an unknown rule field is a load error.
-		rules := []api.NetworkACLRule{}
-		if err := node.Load(&rules, yaml.WithKnownFields()); err != nil {
-			return err
-		}
-		e.Rules = rules
-		return nil
-	}
-	return fmt.Errorf("line %d: egress must be a list of rules (a network-acl) or a word (a stack)", node.Line)
-}
-
 func (v *yamlVerify) UnmarshalYAML(node *yaml.Node) error {
 	switch node.Kind {
 	case yaml.ScalarNode:
@@ -270,7 +228,6 @@ func LoadFiles(paths []string) ([]Resource, error) {
 	resources, err := loadFiles(paths)
 	if err == nil {
 		applyStackProject(resources) // the stack's own project, if it names one, for every resource that names none
-		applyStackSite(resources)    // and the stack's site, stamped on the instances the join reads across stacks
 	}
 	return resources, err
 }
@@ -304,16 +261,24 @@ func LoadFile(path string) ([]Resource, error) {
 	dir := filepath.Dir(path)
 	var resources []Resource
 	dec := yaml.NewDecoder(f)
-	// A field tink does not know is an error, not something to skip: a misspelled key, a wrongly
-	// indented block, or a field from a newer tink would otherwise be dropped silently and the stack
-	// would converge without it (an app started without its secret, a volume without its backup).
-	dec.KnownFields(true)
 	for {
-		var doc yamlResource
-		if err := dec.Decode(&doc); err != nil {
+		// Each document is read as a node first, so that a kind or a key that was removed is answered with what replaced it (retired.go) before
+		// the strict decode would call it unknown.
+		var node yaml.Node
+		if err := dec.Decode(&node); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := checkRetired(&node); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		// A field tink does not know is an error, not something to skip: a misspelled key, a wrongly
+		// indented block, or a field from a newer tink would otherwise be dropped silently and the stack
+		// would converge without it (an app started without its secret, a volume without its backup).
+		var doc yamlResource
+		if err := node.Load(&doc, yaml.WithKnownFields()); err != nil {
 			if strings.Contains(err.Error(), "not found in type") {
 				return nil, fmt.Errorf("%s: %w (tink rejects fields it does not know instead of ignoring them: check the spelling and the indentation, and that this tink is new enough)", path, err)
 			}
@@ -447,26 +412,16 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 		Description:     d.Description,
 		AllowDisruption: d.AllowDisruption,
 		Ingress:         d.Ingress,
-		Egress:          d.Egress.Rules,
-		EgressMode:      d.Egress.Word,
-		DeriveIngress:   d.DeriveIngress,
+		Egress:          d.Egress,
 		Config:          d.Config,
 		Devices:         d.Devices,
 		Instance:        d.Instance,
 		Ownership:       d.Ownership,
-		Site:            d.Site,
-		Offer:           d.Offer,
-		Allow:           d.Allow,
 		Network:         d.Network,
-		NetworkPool:     d.NetworkPool,
-		NetworkPrefix:   d.NetworkPrefix,
 		Timezone:        d.Timezone,
 		Remotes:         d.Remotes,
 		Authz:           d.Authz,
 		Path:            d.Path,
-		Derive:          d.Derive,
-		AdoptExisting:   d.AdoptExisting,
-		AllowEmpty:      d.AllowEmpty,
 		Seed:            d.Seed,
 		Content:         content,
 		Restart:         d.Restart,

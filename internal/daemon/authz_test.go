@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/minihci/tink/internal/authz"
 	"github.com/minihci/tink/internal/backuprun"
 	"github.com/minihci/tink/internal/helper"
-	"github.com/minihci/tink/internal/resolve"
 	"github.com/minihci/tink/internal/volbackup"
 )
 
@@ -49,14 +47,11 @@ func daemonCert() api.Certificate {
 
 func opts(s *authzServer) AuthzOptions {
 	return AuthzOptions{
-		Server:    s,
-		Reconcile: true,
+		Server: s,
 		scope: func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error) {
 			return authz.Scope{
-				Status:    &authz.Volume{Project: "tink-helper", Pool: "default", Name: "helper-status"},
-				Copies:    []authz.Copy{{Source: authz.Volume{Project: "default", Pool: "default", Name: "lib"}, TargetPools: []string{"nas"}}},
-				Reconcile: true,
-				DNS:       []authz.Instance{{Project: "tink", Name: "dns"}},
+				Status: &authz.Volume{Project: "tink-helper", Pool: "default", Name: "helper-status"},
+				Copies: []authz.Copy{{Source: authz.Volume{Project: "default", Pool: "default", Name: "lib"}, TargetPools: []string{"nas"}}},
 			}, []string{"a note"}, nil
 		},
 	}
@@ -181,24 +176,18 @@ func TestCopiesAreWhatTheServerIsAskedForAndRemoteTargetsCreateNothingHere(t *te
 
 func TestAHelperDeclaredInAStackIsNarrowedForWhatItIsOnTheServer(t *testing.T) {
 	found := helper.Found{Project: "tink-helper", Name: "helper", StatusVolume: "fast/helper-status",
-		Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --remote host --reconcile-dns"}}
+		Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --remote host"}}
 	o, err := (HelperAuthz{}).optionsFor(&authzServer{}, found)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !o.Reconcile || o.Status == nil || *o.Status != (authz.Volume{Project: "tink-helper", Pool: "fast", Name: "helper-status"}) {
+	if o.Status == nil || *o.Status != (authz.Volume{Project: "tink-helper", Pool: "fast", Name: "helper-status"}) {
 		t.Errorf("options = %+v, status %+v", o, o.Status)
 	}
-	// a daemon that does not reconcile, and one that has no status volume: the rules are the narrower for it
-	found.Config["oci.entrypoint"] = "/usr/bin/tink daemon run --remote host"
+	// a daemon that has no status volume: the rules are the narrower for it
 	found.StatusVolume = ""
-	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Reconcile || o.Status != nil {
+	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Status != nil {
 		t.Errorf("options = %+v", o)
-	}
-	// a flag that only looks like it is not the flag
-	found.Config["oci.entrypoint"] = "/usr/bin/tink daemon run --reconcile-dns-extra"
-	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Reconcile {
-		t.Error("--reconcile-dns-extra is not --reconcile-dns")
 	}
 	found.StatusVolume = "no-slash"
 	if _, err := (HelperAuthz{}).optionsFor(&authzServer{}, found); err == nil {
@@ -225,50 +214,5 @@ func TestNarrowedMeansTinksScriptIsRoutedWhetherOrNotItIsCurrent(t *testing.T) {
 	delete(s.cfg, AuthzRouteKey)
 	if p, _ = PlanAuthz(opts(s)); p.Narrowed() {
 		t.Error("a script nothing routes to narrows nobody")
-	}
-}
-
-func stampedInstance(project, name string, stamps map[string]string) api.Instance {
-	in := api.Instance{Name: name, Project: project}
-	in.Config = map[string]string{}
-	for k, v := range stamps {
-		in.Config[k] = v
-	}
-	return in
-}
-
-func TestTheDerivedScopeIsTheInstancesThatCarryAStampAndTheOnesThatRestart(t *testing.T) {
-	insts := []api.Instance{
-		stampedInstance("site", "sso", map[string]string{"user.tink.intent.derive.sso": `{"path":"/app/c.yml","render":"sso","restart":true}`}),
-		stampedInstance("site", "dns", map[string]string{"user.tink.intent.derive.hosts": `{"path":"/hosts","render":"dns","restart":false}`, resolve.RoleKey: "dns"}),
-		stampedInstance("site", "plain", map[string]string{"user.tink.offer.web.port": "80"}),
-		stampedInstance("site", "broken", map[string]string{"user.tink.intent.derive.x": `{"path":"relative","render":"caddy","restart":true}`}),
-	}
-	sc, notes := instanceScope(authz.Scope{Derived: true}, nil, insts, AuthzOptions{Derived: true})
-	if want := []authz.Instance{{Project: "site", Name: "dns"}, {Project: "site", Name: "sso"}}; !reflect.DeepEqual(sc.Files, want) {
-		t.Errorf("files = %v, want %v: an instance with no stamp, or with one that cannot be read, is not covered", sc.Files, want)
-	}
-	if want := []authz.Instance{{Project: "site", Name: "sso"}}; !reflect.DeepEqual(sc.Restart, want) {
-		t.Errorf("restart = %v, want only the one whose stamp says so", sc.Restart)
-	}
-	if len(sc.DNS) != 0 {
-		t.Errorf("--reconcile-derived alone names the dns helper: %v", sc.DNS)
-	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "site/broken") || !strings.Contains(notes[0], "user.tink.intent.derive.x") {
-		t.Errorf("notes = %v, want one that names the stamp that cannot be read", notes)
-	}
-
-	// --reconcile-dns alone names the dns helper and no stamped file
-	sc, _ = instanceScope(authz.Scope{Reconcile: true}, nil, insts, AuthzOptions{Reconcile: true})
-	if len(sc.DNS) != 1 || len(sc.Files) != 0 || len(sc.Restart) != 0 {
-		t.Errorf("--reconcile-dns scope = %+v", sc)
-	}
-}
-
-func TestAHelperThatRunsWithTheDerivedFlagIsNarrowedForIt(t *testing.T) {
-	found := helper.Found{Project: "tink-helper", Name: "helper", Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --reconcile-derived --jobs /data"}}
-	o, err := (HelperAuthz{}).optionsFor(&authzServer{}, found)
-	if err != nil || !o.Derived || o.Reconcile {
-		t.Errorf("options = %+v, %v", o, err)
 	}
 }

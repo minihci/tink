@@ -186,12 +186,6 @@ func TestSeed_LoaderRules(t *testing.T) {
 			t.Fatalf("rs = %+v, err = %v", rs, err)
 		}
 	})
-	t.Run("seed with derive is refused", func(t *testing.T) {
-		_, err := LoadFile(writeTemp(t, "kind: file\nname: a\ninstance: i\npath: /p\nseed: true\nderive: caddy\ncontent: |\n  # BEGIN tink derive\n  # END tink derive\n"))
-		if err == nil || !strings.Contains(err.Error(), "seed and derive cannot be combined") {
-			t.Fatalf("err = %v", err)
-		}
-	})
 	t.Run("seed on another kind is refused", func(t *testing.T) {
 		if err := Validate(Resource{Kind: KindProject, Name: "p", Seed: true}); err == nil {
 			t.Fatal("no error")

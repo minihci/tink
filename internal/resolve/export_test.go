@@ -332,8 +332,7 @@ func TestEphemeralIsOnlyForInstances(t *testing.T) {
 }
 
 // What tink wrote on an instance as state is not something a person declared, so an exported stack must not carry it: a stack that declared such a
-// key would be applying a record of what happened on this host as if it were a setting. What a person set under user.tink.* (the role, a leg, an
-// offer, the dns zone) is declaration, and stays. The run command is the one record that is written, as a comment, because it says how the instance
+// key would be applying a record of what happened on this host as if it were a setting. Any other key under user.tink.* is a person's, and stays. The run command is the one record that is written, as a comment, because it says how the instance
 // was made.
 func TestExportWritesNoKeyTinkWroteAsState(t *testing.T) {
 	inst := kumaInstance()
@@ -346,18 +345,15 @@ func TestExportWritesNoKeyTinkWroteAsState(t *testing.T) {
 		helper.MarkerKey + ".remote",            // the remote it reaches the host's API by
 		helper.MarkerKey + ".image",             // the image it runs
 		helper.MarkerKey + ".image-fingerprint", // the fingerprint of that image
-		PublishStampPrefix + "web",              // stamps that export re-expresses or drops
-		DeriveStampPrefix + "proxy-routes",      //
-		SiteKey,                                 //
+		ownership.IntentPrefix + "publish.web",  // a stamp of a feature that has been removed: intent like any other, so dropped
 		ownership.Key,                           //
 		instance.KeyCommand,                     // written to a comment, not to config
 	}
 	for _, k := range state {
 		inst.Config[k] = "x"
 	}
-	inst.Config[PublishStampPrefix+"web"] = `{"offer":"web","allow":["family"]}`
 	facts := map[string]string{
-		RoleKey:                     "ingress",
+		"user.tink.role":            "ingress",
 		"user.tink.leg.eth0":        "serves",
 		"user.tink.offer.web.port":  "3001",
 		"user.tink.offer.web.proto": "http",

@@ -19,10 +19,10 @@ import (
 // certificate alone and a route to it. This file is the declarative surface of it, and nothing else:
 //
 //   - plan SAYS how the certificate stands for every helper it adopts, declared or not: unrestricted, narrowed, or narrowed with rules that no longer
-//     match the volumes and dns helpers on the server. These are notes and warnings, never an action or an exit status.
+//     match the volumes on the server. These are notes and warnings, never an action or an exit status.
 //   - a helper that says `authz: narrow` is narrowed by apply, after it is installed if it is not there yet, and its rules are rewritten when they
 //     are out of date. A second plan then says no changes.
-//   - removing the field removes nothing (a stack never deletes): plan says "narrowed, not declared", and `tink daemon authz remove` is the way back.
+//   - removing the field does not undo the narrowing: plan says "narrowed, not declared", and `tink daemon authz remove` is the way back.
 //
 // The authorizer is one scriptlet and one route for the whole server, so two helpers asking in one stack are both BLOCKED. A second stack asking for a
 // second helper cannot be told apart from the same helper re-enrolled with a new certificate, and is left to the identity being one name in the trust
@@ -37,7 +37,7 @@ const AuthzNarrow = "narrow"
 type AuthzState struct {
 	// Narrowed is whether the server routes unrestricted TLS clients through a script tink generated.
 	Narrowed bool
-	// UpToDate is whether that script is exactly the one the volumes and dns helpers on the server would produce now.
+	// UpToDate is whether that script is exactly the one the volumes on the server would produce now.
 	UpToDate bool
 	// Rules is how many rules the certificate would be given now.
 	Rules int
@@ -126,7 +126,7 @@ func planAuthz(server incus.InstanceServer, r Resource, found *helper.Found, p P
 	case st.Narrowed:
 		p.Findings = append(p.Findings, finding.Notef(reasonAuthzNarrowedUnasked, "", "the daemon's certificate is narrowed and the stack does not say so: authz: narrow on this helper keeps it that way (`tink daemon authz remove` undoes it)"))
 		if !st.UpToDate {
-			p.Findings = append(p.Findings, finding.Warnf(reasonAuthzStale, "", "the daemon's certificate is narrowed by rules that no longer match what the daemon touches (its volumes, the dns helpers, its flags): `tink daemon authz apply` (or authz: narrow) rewrites them"))
+			p.Findings = append(p.Findings, finding.Warnf(reasonAuthzStale, "", "the daemon's certificate is narrowed by rules that no longer match what the daemon touches (its volumes, its flags): `tink daemon authz apply` (or authz: narrow) rewrites them"))
 		}
 	default:
 		p.Findings = append(p.Findings, finding.Notef(reasonAuthzUnrestricted, "", "the daemon's certificate is unrestricted: it has the reach of root on the host (authz: narrow on this helper narrows it)"))

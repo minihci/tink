@@ -10,19 +10,19 @@ import (
 	"github.com/minihci/tink/internal/observe"
 )
 
-// A Reconciler keeps derived state in step with the stamps on the server. It is level-triggered: a pass reads the server, works out what should be true,
+// A Reconciler keeps something on the server in step with what is recorded there. It is level-triggered: a pass reads the server, works out what should be true,
 // compares, and writes only what differs, so a pass that finds nothing changed writes nothing and an event is only a hint that it is worth looking. It never
 // depends on seeing every event: nothing is replayed after a reconnect, so every subscription is followed by a full pass, and a periodic resync is the
 // backstop for the rest.
 //
-// What it wakes on is what a published name's records are derived from (an instance, its profile, a network) and nothing it does itself: reading a file
-// through the API emits two events and writing one emits another, and none of them is in the set, so a pass does not wake the next. (Measured on Incus
-// 7.5.1, #272.) A pass that changes nothing writes nothing, so it makes no instance-updated of its own.
+// What it wakes on is a change to an instance, a profile or a network, and nothing a read does: reading a file through the API emits two events and
+// writing one emits another, and none of them is in the set. (Measured on Incus 7.5.1, #272.) A pass that changes nothing writes nothing, so it makes no
+// instance-updated of its own and does not wake the next.
 type Reconciler struct {
 	// Watch subscribes to the server's lifecycle events and calls handle with the action of each. It calls ready once the subscription is active, returns nil when
 	// ctx is done, and returns an error when the stream ends before that. incusapi.WatchLifecycle is the real one.
 	Watch func(ctx context.Context, ready func(), handle func(action string)) error
-	// Reconcile does one full pass and says what it found, one entry per thing it keeps and per site.
+	// Reconcile does one full pass and says what it found, one entry per thing it keeps.
 	Reconcile func(ctx context.Context) []observe.Result
 
 	// Debounce is the quiet time after the last event before a pass (default 2 seconds), and MaxWait the longest a steady stream of events can put one off
@@ -47,8 +47,8 @@ func (r *Reconciler) clock() *observe.Clock {
 	return &r.own
 }
 
-// wakeActions are the lifecycle events that can change what a published name's records are derived from: an instance appearing, going, being renamed or
-// edited (a stamp, a role, an address), and the profiles and networks the join reads. Everything else, file reads and writes and exec included, is not in it.
+// wakeActions are the lifecycle events that are a reason to look again: an instance appearing, going, being renamed or edited, and a profile or a network
+// being edited or deleted. Everything else, file reads and writes and exec included, is not in it.
 var wakeActions = map[string]bool{
 	api.EventLifecycleInstanceCreated: true,
 	api.EventLifecycleInstanceDeleted: true,
@@ -174,8 +174,8 @@ func (r *Reconciler) watch(ctx context.Context, poke func()) {
 }
 
 // pass runs one reconcile and records what it found. Each result goes to the clock, which says whether it is a transition: the log gets a line then, and
-// not on every pass that finds the same thing. A pass that rewrote a file or restarted an instance says so in the log too, because it did something, and
-// adds an event for it to the status document. Whatever the pass did not report is forgotten.
+// not on every pass that finds the same thing. A pass that wrote something back or restarted an instance says so in the log too, because it did
+// something, and adds an event for it to the status document. Whatever the pass did not report is forgotten.
 func (r *Reconciler) pass(ctx context.Context) {
 	results := r.Reconcile(ctx)
 	now := r.now()
@@ -200,9 +200,9 @@ func (r *Reconciler) pass(ctx context.Context) {
 
 // say writes the line for a result, and the lines of its findings and its error, which are for the log and nothing else.
 func (r *Reconciler) say(res observe.Result) {
-	msg := fmt.Sprintf("reconcile %s, %s: %s", observe.Name(res.What, res.Resource, res.Target), observe.SiteName(res.Site), res.State)
+	msg := fmt.Sprintf("reconcile %s: %s", observe.Name(res.What, res.Resource, res.Target), res.State)
 	if res.Wrote {
-		msg += ", rewrote it"
+		msg += ", put it back"
 	}
 	if res.Reason != "" {
 		msg += " (" + res.Reason + ")"

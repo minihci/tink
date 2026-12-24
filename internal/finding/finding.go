@@ -1,9 +1,9 @@
-// Package finding is the one shape tink uses to say "something was noticed about this": by the join, by the Headscale projection, by a plan
+// Package finding is the one shape tink uses to say "something was noticed about this": by a plan
 // (what blocks a resource, what could not be verified, a fact worth reading), and by whatever reports on the daemon later.
 //
 //	Severity  error | warning | note
-//	Reason    a fixed phrase that names the kind of problem, safe to leave the site
-//	Subject   the resource it is about, in tink's form ("publish/whoami"); empty when it is about no one resource
+//	Reason    a fixed phrase that names the kind of problem, safe to leave the server
+//	Subject   the resource it is about, in tink's form ("instance/web"); empty when it is about no one resource
 //	Detail    text for a person; it may name things
 //
 // Error means the finding blocks the thing it is about. That is the meaning every use of it has: it is the effect on the work, not a measure of
