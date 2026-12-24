@@ -27,6 +27,7 @@ import (
 //   - Data stays unless asked for. A custom storage volume and a virtual machine hold what cannot be made again from the stack file, so they are
 //     kept and say "kept, holds data"; `tink plan apply --delete-data` deletes them too. A container is not data: its root disk goes with it, and
 //     the list says so, more loudly when no volume is attached to it.
+//   - What Incus itself never deletes stays: a project's profile "default" and the project "default".
 //   - What something that stays still uses stays too: a profile an instance outside the list uses, a bridge with such an instance on it, an ACL
 //     on such a bridge, a volume attached to one, a project that still holds anything. It says what uses it.
 //
@@ -70,6 +71,13 @@ type Removal struct {
 func (r Removal) Empty() bool { return len(r.Delete) == 0 && len(r.Kept) == 0 }
 
 const keptHoldsData = "kept, holds data"
+
+// What Incus itself never deletes: every project's profile "default", and the project "default". A stack can own one (claimed with --adopt) and stop
+// declaring it; asking the server to delete it is refused, and would be refused again at every apply, so it is kept and says why.
+const (
+	keptDefaultProfile = "Incus never deletes a project's default profile"
+	keptDefaultProject = "Incus never deletes the project default"
+)
 
 // usedByKey turns one entry of an object's used_by list into the address of what it names, in the form the resource stamp uses, so that it can be
 // compared with what is going and shown to a person. An image is named by its fingerprint ("image/PROJECT/FINGERPRINT": a cached image has no alias),
@@ -220,6 +228,10 @@ func PlanRemoval(server incus.InstanceServer, resources []Resource, deleteData b
 			continue
 		}
 		u := Undeclared{Kind: KindProfile, Project: p.Project, Name: p.Name, Address: address}
+		if p.Name == api.ProjectDefaultName {
+			keep(u, keptDefaultProfile)
+			continue
+		}
 		if users := stillUsedBy(p.UsedBy, going, nil); len(users) > 0 {
 			keep(u, "still used by "+named(users))
 			continue
@@ -334,6 +346,10 @@ func PlanRemoval(server incus.InstanceServer, resources []Resource, deleteData b
 			continue
 		}
 		u := Undeclared{Kind: KindProject, Name: p.Name, Address: address}
+		if p.Name == api.ProjectDefaultName {
+			keep(u, keptDefaultProject)
+			continue
+		}
 		defaultProfile := ownership.Address(ownership.KindProfile, p.Name, "", api.ProjectDefaultName)
 		holds := stillUsedBy(p.UsedBy, going, func(key string) bool {
 			if cached[key] {
@@ -355,6 +371,15 @@ func PlanRemoval(server incus.InstanceServer, resources []Resource, deleteData b
 		}
 		del(u)
 	}
+	// A default profile goes with its project: one whose project is going does not stay, so it is not said to.
+	kept := out.Kept[:0]
+	for _, u := range out.Kept {
+		if u.Kind == KindProfile && u.Name == api.ProjectDefaultName && going[ownership.Address(ownership.KindProject, "", "", u.Project)] {
+			continue
+		}
+		kept = append(kept, u)
+	}
+	out.Kept = kept
 	return out, nil
 }
 

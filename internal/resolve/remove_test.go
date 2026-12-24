@@ -419,3 +419,66 @@ func TestAnInterruptedRemovalDeletesNothingMore(t *testing.T) {
 		t.Errorf("err %v, deleted %v, calls %v", err, addresses(res.Deleted), f.shared.calls)
 	}
 }
+
+// Incus never deletes a project's default profile, nor the project "default": asked to, it refuses, and a removal that tried would fail at that object
+// on every apply. A stack can own either (claimed with --adopt) and stop declaring it. It is then listed as kept, with that reason, and is never in the
+// list to delete, with or without --delete-data.
+func TestWhatIncusNeverDeletesIsKeptAndSaysSo(t *testing.T) {
+	f := newRemoveFake()
+	f.shared.profiles = []api.Profile{
+		{Name: "default", Project: "default", ProfilePut: api.ProfilePut{Config: stamps("blog", "profile/default/default")}},
+		{Name: "default", Project: "p", ProfilePut: api.ProfilePut{Config: stamps("blog", "profile/p/default")}},
+		{Name: "extra", Project: "p", ProfilePut: api.ProfilePut{Config: stamps("blog", "profile/p/extra")}},
+	}
+	f.shared.projects = []api.Project{
+		{Name: "default", ProjectPut: api.ProjectPut{Config: stamps("blog", "project/default")}, UsedBy: []string{"/1.0/profiles/default"}},
+		{Name: "p", ProjectPut: api.ProjectPut{Config: map[string]string{}}, UsedBy: []string{"/1.0/profiles/default?project=p", "/1.0/profiles/extra?project=p"}},
+	}
+	for _, deleteData := range []bool{false, true} {
+		got, err := PlanRemoval(f, stackOf("blog"), deleteData)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"profile/p/extra"}; !reflect.DeepEqual(addresses(got.Delete), want) {
+			t.Errorf("delete-data %v, to delete: %v, want %v", deleteData, addresses(got.Delete), want)
+		}
+		if want := []string{"profile/default/default", "profile/p/default", "project/default"}; !reflect.DeepEqual(addresses(got.Kept), want) {
+			t.Fatalf("delete-data %v, kept: %v, want %v", deleteData, addresses(got.Kept), want)
+		}
+		for _, address := range []string{"profile/default/default", "profile/p/default"} {
+			if b := findUndeclared(t, got.Kept, address).KeptBecause; b != "Incus never deletes a project's default profile" {
+				t.Errorf("%s: because %q", address, b)
+			}
+		}
+		if b := findUndeclared(t, got.Kept, "project/default").KeptBecause; b != "Incus never deletes the project default" {
+			t.Errorf("project/default: because %q", b)
+		}
+		res, err := Remove(context.Background(), f, got.Delete, nil)
+		if err != nil || len(res.Left) != 0 {
+			t.Fatalf("removing: %v, left %v", err, addresses(res.Left))
+		}
+	}
+	for _, c := range f.shared.calls {
+		if c == "delete profile/default/default" || c == "delete profile/p/default" || c == "delete project/default" {
+			t.Errorf("the server was asked to %s", c)
+		}
+	}
+}
+
+// A project's default profile goes with its project. When the stack owns both and declares neither, the project is deleted and the profile is not
+// listed as kept: it does not stay.
+func TestADefaultProfileGoesWithItsProject(t *testing.T) {
+	f := newRemoveFake()
+	f.shared.profiles = []api.Profile{{Name: "default", Project: "p", ProfilePut: api.ProfilePut{Config: stamps("blog", "profile/p/default")}}}
+	f.shared.projects = []api.Project{{Name: "p", ProjectPut: api.ProjectPut{Config: stamps("blog", "project/p")}, UsedBy: []string{"/1.0/profiles/default?project=p"}}}
+	got, err := PlanRemoval(f, stackOf("blog"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"project/p"}; !reflect.DeepEqual(addresses(got.Delete), want) {
+		t.Errorf("to delete: %v, want %v", addresses(got.Delete), want)
+	}
+	if len(got.Kept) != 0 {
+		t.Errorf("kept: %v, want nothing", addresses(got.Kept))
+	}
+}
