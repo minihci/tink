@@ -24,8 +24,8 @@ func Levels(resources []Resource) ([][]Resource, error) {
 		if !inGraph(resources[i].Kind) {
 			continue
 		}
-		if _, dup := all[resources[i].Name]; dup {
-			return nil, fmt.Errorf("duplicate resource name %q", resources[i].Name)
+		if first, dup := all[resources[i].Name]; dup {
+			return nil, fmt.Errorf("duplicate resource name %q: kind: %s and kind: %s (a name is unique across kinds in a stack, because a dependency is found by name alone; rename one of them)", resources[i].Name, first.Kind, resources[i].Kind)
 		}
 		all[resources[i].Name] = &resources[i]
 	}
