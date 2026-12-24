@@ -124,8 +124,13 @@ lifted, and the upgraded helper waited for.
   --binary FILE  replace only the tink binary in the instance (the way a development build is tried).
 
 If a job is still running after --drain-timeout (15 minutes), upgrade gives up and lifts the drain, rather than interrupt it; --force goes on
-anyway, and the interrupted job is marked failed and retried by its schedule. If the new helper does not come up, the old image is named so
-that "tink helper upgrade --image <it>" goes back.`,
+anyway, and the interrupted job is marked failed and retried by its schedule.
+
+An upgrade does not leave the server without a helper. Before anything is stopped, the new tink is tried against the helper's own start command:
+a --binary is run inside the running helper (as "version", and as the start command with --help, which starts nothing); for an --image, the start
+command is checked against this tink's own flags. A tink that fails that is refused, and the helper keeps running. If the new helper still does not
+stay up, the previous binary (or the previous image) is put back and started, the drain is lifted, and the error shows the end of the helper's
+console log.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.Image == "" && opts.Binary == "" {
@@ -137,6 +142,7 @@ that "tink helper upgrade --image <it>" goes back.`,
 			if err != nil {
 				return fmt.Errorf("connecting to incus: %w", err)
 			}
+			opts.AcceptsStart = acceptsDaemonStart
 			return (&helper.Installer{Server: server, Out: cmd.OutOrStdout()}).Upgrade(opts)
 		},
 	}
@@ -149,6 +155,19 @@ that "tink helper upgrade --image <it>" goes back.`,
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "after the drain timeout, go on and interrupt the running job (it is retried by its schedule)")
 	cmd.Flags().DurationVar(&opts.Wait, "wait", 90*time.Second, "how long to wait for the upgraded helper to report in (negative: do not wait)")
 	return cmd
+}
+
+// acceptsDaemonStart says whether this tink accepts args as a helper's start command (`daemon run` and its flags): they are parsed with the real
+// command's flag set, and nothing is run. It is what an upgrade asks when it cannot try the new tink inside the helper (helper.UpgradeOptions.AcceptsStart).
+func acceptsDaemonStart(args []string) error {
+	cmd, rest, err := newRootCmd().Find(args)
+	if err != nil {
+		return err
+	}
+	if cmd.Name() != "run" || cmd.Parent() == nil || cmd.Parent().Name() != "daemon" {
+		return fmt.Errorf("the start command is not `tink daemon run`: %s", strings.Join(args, " "))
+	}
+	return cmd.ParseFlags(rest)
 }
 
 func newHelperRemoveCmd() *cobra.Command {

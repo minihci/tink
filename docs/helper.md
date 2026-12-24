@@ -277,7 +277,20 @@ file removed (it lives on the data volume, so it would survive the replacement),
 - **A job that will not finish.** After `--drain-timeout` (15 minutes) the upgrade gives up and **lifts the drain** instead of interrupting the job.
   `--force` goes on anyway: the job is marked `failed (interrupted)` and its schedule retries the work.
 - **A helper that says nothing** cannot be seen to be idle; after 30 seconds without a document the upgrade goes on and says so.
-- **If the new helper does not come up**, the old image is named in the error: `tink helper upgrade --image <it>` goes back (the volumes carry the state).
+- **An upgrade does not leave the server without a helper** (#192, #193).
+  - *Before anything is stopped*, the new tink is tried against the helper's own start command (its `oci.entrypoint`). A `--binary` is put beside the
+    installed one in the running helper and run there twice: as `version` (it runs at all: the right architecture, no missing library) and as the
+    start command with `--help`, which parses the flags and starts nothing. An `--image` cannot be tried without making an instance of it, so its
+    start command is checked against the upgrading tink's own `daemon run` flags; so is a `--binary` for a helper that is not running. A tink that
+    fails is refused with the reason (`unknown flag: --no-ingress`), and the helper is as it was: running, not draining.
+  - *What is replaced is kept*: the previous binary's bytes, or the previous image's name. When the new helper does not stay up (the start fails, or
+    the instance is stopped two seconds later, or at any look while its report is waited for), the previous one is put back and started, the drain
+    is lifted, and the error gives the last lines of the helper's console log. If that fails too, the error says the helper is stopped and draining,
+    and what to run.
+  - A helper that runs and has not published a status document within `--wait` is not taken back: that is said, as before.
+  - Run live with `--binary` on Incus 7.8 (L-2026-12-24): a file that is not a program was refused before the drain; a binary that passes the trial
+    and exits when started was taken out again, with its own error line shown, and the previous helper was running and not draining afterwards. The
+    `--image` way back is on fakes only.
 
 ## Removing it
 
