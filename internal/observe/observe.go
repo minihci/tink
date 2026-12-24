@@ -9,7 +9,7 @@
 //   - Clock, the rule: a state keeps its since while the state and the reason are unchanged, and a stored document seeds it, so a restart does not
 //     make every standing problem look new.
 //
-// The words of a state are Converged, Blocked, Skipped and Failing. A write is not a state: Result.Wrote says it, and the event list records it.
+// The words of a state are Converged, Blocked, Skipped, Failing and Drifted. A write is not a state: Result.Wrote says it, and the event list records it.
 //
 // This is a leaf: it imports the instant and finding packages and nothing else of tink's, so daemon and helper can both use it and neither has
 // to import the other.
@@ -30,10 +30,15 @@ const (
 	Blocked   = "blocked"   // a refusal or a finding stopped it, on purpose; nothing was written
 	Skipped   = "skipped"   // there is nothing to keep, or it was left alone for now (a volume that is not copied)
 	Failing   = "failing"   // the server or an object could not be read, written or restarted
+	Drifted   = "drifted"   // it differs from what was applied, and the daemon is waiting, paused or told to leave it: not a problem yet
 )
 
-// WhatBackup is the What of the states that come from the volumes' backup copies; a reconciler names its own.
-const WhatBackup = "backup"
+// WhatBackup is the What of the states that come from the volumes' backup copies, and WhatDeclared of those that come from comparing the objects a
+// stack owns with what was applied to them (internal/drift); another reconciler names its own.
+const (
+	WhatBackup   = "backup"
+	WhatDeclared = "declared"
+)
 
 // The events. They are a fixed set of words, so that an event list cannot carry anything a person did not decide to say.
 const (
