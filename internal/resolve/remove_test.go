@@ -34,6 +34,7 @@ type removeState struct {
 	networks  []api.Network
 	acls      []api.NetworkACL
 	projects  []api.Project
+	snapshots map[string][]string // an instance's snapshot names, by "PROJECT/NAME"
 
 	calls  []string // "stop instance/p/n", "delete instance/p/n", ...
 	failOn string   // a call that fails
@@ -49,6 +50,9 @@ func (f *removeFake) UseProject(p string) incus.InstanceServer {
 
 func (f *removeFake) GetInstancesAllProjects(api.InstanceType) ([]api.Instance, error) {
 	return f.shared.instances, nil
+}
+func (f *removeFake) GetInstanceSnapshotNames(n string) ([]string, error) {
+	return f.shared.snapshots[f.project+"/"+n], nil
 }
 func (f *removeFake) GetProfilesAllProjects() ([]api.Profile, error) { return f.shared.profiles, nil }
 func (f *removeFake) GetStoragePoolNames() ([]string, error) {
@@ -480,5 +484,33 @@ func TestADefaultProfileGoesWithItsProject(t *testing.T) {
 	}
 	if len(got.Kept) != 0 {
 		t.Errorf("kept: %v, want nothing", addresses(got.Kept))
+	}
+}
+
+// A container's snapshots go with it. The note on a container that would be deleted says how many it has, with and without a volume attached, and
+// says nothing about snapshots when it has none.
+func TestTheNoteOnAContainerCountsItsSnapshots(t *testing.T) {
+	f := newRemoveFake()
+	f.shared.instances = []api.Instance{
+		container("p", "bare", stamps("blog", "instance/p/bare"), nil),
+		container("p", "one", stamps("blog", "instance/p/one"), nil),
+		container("p", "app", stamps("blog", "instance/p/app"), map[string]map[string]string{
+			"data": {"type": "disk", "path": "/data", "pool": "default", "source": "data"},
+		}),
+		container("p", "kept", stamps("other", "instance/p/kept"), nil),
+	}
+	f.shared.snapshots = map[string][]string{"p/one": {"snap0"}, "p/app": {"a", "b", "c"}, "p/kept": {"x"}}
+	got, err := PlanRemoval(f, stackOf("blog"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for address, want := range map[string]string{
+		"instance/p/one":  "a container: its root disk and its 1 snapshot go with it, and no volume is attached, so everything it wrote is deleted",
+		"instance/p/app":  "a container: its root disk and its 3 snapshots go with it; its volumes (data) are objects of their own",
+		"instance/p/bare": "a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted",
+	} {
+		if n := findUndeclared(t, got.Delete, address).Note; n != want {
+			t.Errorf("%s:\n got %q\nwant %q", address, n, want)
+		}
 	}
 }

@@ -156,7 +156,7 @@ summary: 1 to delete
 
 **What is listed and kept.**
 
-- **Data.** A custom storage volume and a virtual machine hold what the stack file cannot make again. They are listed as `kept, holds data` on every plan and every apply, and they stay until `tink plan apply --delete-data`. A container is not data: its root disk goes with it, and the line says so, and says which volumes are objects of their own.
+- **Data.** A custom storage volume and a virtual machine hold what the stack file cannot make again. They are listed as `kept, holds data` on every plan and every apply, and they stay until `tink plan apply --delete-data`. A container is not data: its root disk goes with it, and so do its snapshots. The line says so, with the number of snapshots when it has any (`its root disk and its 3 snapshots go with it`), and says which volumes are objects of their own.
 - **What Incus itself never deletes.** Every project's profile `default`, and the project `default`. A stack can own one (it was claimed with `--adopt`) and stop declaring it. Incus refuses to delete it, so tink never asks: the line says `kept, Incus never deletes a project's default profile` (or `the project default`). What the stack set on it stays as it is. To stop the line, declare it again or take its stamps off by hand as below. A default profile whose project is itself on the list is not listed: it goes with the project.
 - **What something that stays still uses.** A profile used by an instance that is not on the list, a bridge with such an instance on it, an ACL on such a bridge, a volume attached to one, and a project that would still hold anything. The line names what uses it (`kept, still used by instance/default/other`).
 

@@ -25,8 +25,8 @@ import (
 // Of what is listed, some stays:
 //
 //   - Data stays unless asked for. A custom storage volume and a virtual machine hold what cannot be made again from the stack file, so they are
-//     kept and say "kept, holds data"; `tink plan apply --delete-data` deletes them too. A container is not data: its root disk goes with it, and
-//     the list says so, more loudly when no volume is attached to it.
+//     kept and say "kept, holds data"; `tink plan apply --delete-data` deletes them too. A container is not data: its root disk and its
+//     snapshots go with it, and the list says so (with the number of snapshots), more loudly when no volume is attached to it.
 //   - What Incus itself never deletes stays: a project's profile "default" and the project "default".
 //   - What something that stays still uses stays too: a profile an instance outside the list uses, a bridge with such an instance on it, an ACL
 //     on such a bridge, a volume attached to one, a project that still holds anything. It says what uses it.
@@ -207,10 +207,23 @@ func PlanRemoval(server incus.InstanceServer, resources []Resource, deleteData b
 				keep(u, keptHoldsData)
 				continue
 			}
-		} else if vols := attachedVolumes(inst); len(vols) > 0 {
-			u.Note = "a container: its root disk goes with it; its volumes (" + strings.Join(vols, ", ") + ") are objects of their own"
 		} else {
-			u.Note = "a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted"
+			// Its snapshots go with it too, and nothing else in the list says they exist. Asked only for a container that is on the list.
+			snapshots, err := server.UseProject(inst.Project).GetInstanceSnapshotNames(inst.Name)
+			if err != nil {
+				return fail("the snapshots of "+address, err)
+			}
+			goes := "its root disk goes with it"
+			if n := len(snapshots); n == 1 {
+				goes = "its root disk and its 1 snapshot go with it"
+			} else if n > 1 {
+				goes = fmt.Sprintf("its root disk and its %d snapshots go with it", n)
+			}
+			if vols := attachedVolumes(inst); len(vols) > 0 {
+				u.Note = "a container: " + goes + "; its volumes (" + strings.Join(vols, ", ") + ") are objects of their own"
+			} else {
+				u.Note = "a container: " + goes + ", and no volume is attached, so everything it wrote is deleted"
+			}
 		}
 		del(u)
 	}
