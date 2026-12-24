@@ -1,6 +1,6 @@
 # tink MVP: design
 
-**Status: draft for the owner's approval, 2026-12-23.** Nothing here is built. Items marked **(decided)** were decided by the owner; everything else is a proposal. This replaces "What 1.0 means" in `docs/roadmap.md` as the next target. 1.0 comes later, built on top of this.
+**Status: approved by the owner, 2026-12-23.** Nothing here is built yet. Items marked **(decided)** were decided by the owner in so many words; the rest was proposed and approved with the document. This replaces "What 1.0 means" in `docs/roadmap.md` as the next target. 1.0 comes later, built on top of this.
 
 ## Intent
 

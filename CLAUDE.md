@@ -113,6 +113,9 @@ several files to see are below.
 
 ## Working in GitHub
 
+**During the MVP run**, an agent told to follow `docs/mvp-run.md` uses that page's rules on what needs the owner. They replace the rules below about
+showing text to the owner first and about never merging, for pull requests into the `mvp` branch only. `main` is still merged by the owner.
+
 Issues are the plan and the log; a PR is the change. Anything bigger than one change is planned in issues before the first PR.
 
 **Parent and sub-issues** (#254 with #255 to #258 is the model).
