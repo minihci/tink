@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	incus "github.com/lxc/incus/v7/client"
+	"github.com/lxc/incus/v7/shared/api"
+
 	"github.com/minihci/tink/internal/instance"
 	"github.com/minihci/tink/internal/ownership"
 )
@@ -47,29 +50,124 @@ func TestNoStackNoStamps(t *testing.T) {
 }
 
 // A stack's names are unique across kinds (resolve.Levels), so the file of a run whose volume has the instance's name would not load. Docker's own
-// examples do exactly that (-v uptime-kuma:/app/data --name uptime-kuma), so it is refused before anything is made, with what to write instead.
-func TestAVolumeNamedLikeTheInstanceIsRefusedWhenTheRunMakesAStack(t *testing.T) {
+// examples do exactly that (-v uptime-kuma:/app/data --name uptime-kuma). The run names the volume NAME-data, says so, and goes on.
+func TestAVolumeNamedLikeTheInstanceIsNamedNameDataWhenTheRunMakesAStack(t *testing.T) {
 	opts := DefaultOptions()
 	opts.Name, opts.Image, opts.Volume, opts.DryRun = "kuma", "louislam/uptime-kuma:2", []string{"kuma:/app/data"}, true
 	opts.Stack = "kuma"
+	res, err := Run(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := volumeSources(res.Spec); !reflect.DeepEqual(got, []string{"kuma-data"}) {
+		t.Errorf("the volumes of the run: %v, want kuma-data", got)
+	}
+	said := strings.Join(res.Actions, "\n")
+	for _, want := range []string{"the volume is named kuma-data, not kuma", "unique", "--no-file", "would ensure managed volume default/kuma-data"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the output lacks %q:\n%s", want, said)
+		}
+	}
+	if strings.Contains(said, "managed volume default/kuma ") {
+		t.Errorf("the output still names the volume kuma:\n%s", said)
+	}
+
+	// with no stack there is no file, and no rule to break: the name stays as given
+	opts.Stack = ""
+	res, err = Run(opts)
+	if err != nil {
+		t.Fatalf("without a stack the same line is fine: %v", err)
+	}
+	if got := volumeSources(res.Spec); !reflect.DeepEqual(got, []string{"kuma"}) {
+		t.Errorf("without a stack the volumes are %v, want kuma", got)
+	}
+	if said := strings.Join(res.Actions, "\n"); strings.Contains(said, "kuma-data") {
+		t.Errorf("without a stack the output speaks of kuma-data:\n%s", said)
+	}
+	// a bind mount is not a volume of the stack
+	opts.Stack, opts.Volume = "kuma", []string{"/srv/kuma:/app/data"}
+	if res, err := Run(opts); err != nil || strings.Contains(strings.Join(res.Actions, "\n"), "kuma-data") {
+		t.Errorf("a host path cannot clash: %v", err)
+	}
+	// the same volume at two paths is still one volume
+	opts.Volume = []string{"kuma:/app/data", "kuma:/app/more"}
+	res, err = Run(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := volumeSources(res.Spec); !reflect.DeepEqual(got, []string{"kuma-data", "kuma-data"}) {
+		t.Errorf("one volume at two paths: %v", got)
+	}
+}
+
+func volumeSources(spec *instance.Spec) []string {
+	var out []string
+	for _, name := range sortedDeviceNames(spec.Devices) {
+		if d := spec.Devices[name]; d["type"] == "disk" && d["pool"] != "" {
+			out = append(out, d["source"])
+		}
+	}
+	return out
+}
+
+// The new name is refused when it cannot be used safely, before anything is made. Another mount of the same run already uses NAME-data: the two
+// would become one volume.
+func TestTheNewVolumeNameIsRefusedWhenAnotherMountOfTheRunUsesIt(t *testing.T) {
+	opts := DefaultOptions()
+	opts.Name, opts.Image, opts.DryRun, opts.Stack = "kuma", "louislam/uptime-kuma:2", true, "kuma"
+	opts.Volume = []string{"kuma:/app/data", "kuma-data:/app/other"}
 	_, err := Run(opts)
 	if err == nil {
 		t.Fatal("no error")
 	}
-	for _, want := range []string{"kuma-data:/app/data", "--no-file", "unique"} {
+	for _, want := range []string{"kuma-data", "another mount of this run", "Nothing was made", "--no-file"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error lacks %q: %v", want, err)
 		}
 	}
+}
 
-	// with no stack there is no file, and no rule to break
-	opts.Stack = ""
-	if _, err := Run(opts); err != nil {
-		t.Errorf("without a stack the same line is fine: %v", err)
+// volumeFake answers volume reads: the names in it exist ("POOL/NAME"), anything else does not. Any other call panics.
+type volumeFake struct {
+	incus.InstanceServer
+	volumes map[string]bool
+	asked   []string
+}
+
+func (f *volumeFake) GetStoragePoolVolume(pool, volType, name string) (*api.StorageVolume, string, error) {
+	f.asked = append(f.asked, pool+"/"+name)
+	if volType != "custom" || !f.volumes[pool+"/"+name] {
+		return nil, "", errNotFound
 	}
-	// a bind mount is not a volume of the stack
-	opts.Stack, opts.Volume = "kuma", []string{"/srv/kuma:/app/data"}
-	if _, err := Run(opts); err != nil {
-		t.Errorf("a host path cannot clash: %v", err)
+	return &api.StorageVolume{Name: name, Type: "custom"}, "", nil
+}
+
+// A volume of either name that exists already: with the old name the person may mean it, and its data would be left behind; with the new name the
+// run would mount whatever it holds. Either is refused, and the error says which volume and what to write.
+func TestTheNewVolumeNameIsRefusedWhenAVolumeOfEitherNameExists(t *testing.T) {
+	renamed := []renamedVolume{{Pool: "default", From: "kuma", To: "kuma-data", Path: "/app/data"}}
+	if err := checkRenamedVolumes(&volumeFake{}, renamed); err != nil {
+		t.Errorf("neither exists: %v", err)
+	}
+	for exists, wants := range map[string][]string{
+		"default/kuma":      {"default/kuma exists already", "Nothing was made", "--no-file"},
+		"default/kuma-data": {"default/kuma-data exists already", "Nothing was made", "-v kuma-data:/app/data"},
+	} {
+		f := &volumeFake{volumes: map[string]bool{exists: true}}
+		err := checkRenamedVolumes(f, renamed)
+		if err == nil {
+			t.Errorf("%s exists: no error", exists)
+			continue
+		}
+		for _, want := range wants {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s exists: the error lacks %q: %v", exists, want, err)
+			}
+		}
+	}
+	// a volume of that name in another pool is another volume
+	f := &volumeFake{volumes: map[string]bool{"fast/kuma": true}}
+	if err := checkRenamedVolumes(f, renamed); err != nil {
+		t.Errorf("another pool: %v", err)
 	}
 }

@@ -55,7 +55,7 @@ Import builds on `tink run`'s translation, but fills its options key by key, so 
 2. Every compose key the importer knows has a row in the table above, and every key in the table is known to the importer.
 3. For six corpus apps whose upstream page gives a `docker run` line and a compose file, the line is parsed with `tink run`'s own flags, the compose file with the importer, and the instance config and devices must be equal (`cmd/tink/corpus_doors_test.go`, with the line in `internal/compose/testdata/APP/run.txt`). In five of the six, upstream's two forms disagree (a restart policy, a stop timeout, a user, a volume, an environment variable); `run.txt` follows the compose file and a comment names each difference. An app with an importable compose file and a `docker run` line that has no `run.txt` fails the test.
 
-A service called `actual_server` is written `actual-server`: an instance name cannot hold an underscore, and a note says so. A volume that shares a service's name (WordPress's `wordpress`) gets `-data`, because a stack has one namespace for every kind.
+A service called `actual_server` is written `actual-server`: an instance name cannot hold an underscore, and a note says so. A volume that shares a service's name (WordPress's `wordpress`) gets `-data`, because a stack has one namespace for every kind. `tink run` does the same for `-v NAME:/path --name NAME`, with one difference: the run looks at the server and refuses when a volume of either name exists already, and import, which reads no server, does not. After an import, `tink plan` shows whether the `-data` volume would be created or is there already.
 
 ## What the survey did with it
 

@@ -105,7 +105,8 @@ func Run(opts Options) (*Result, error) {
 		return &Result{}, err
 	}
 
-	if err := stackNamesClash(spec, opts.Stack); err != nil {
+	renamed, err := nameVolumesForStack(spec, opts.Stack)
+	if err != nil {
 		return &Result{}, err
 	}
 
@@ -120,6 +121,9 @@ func Run(opts Options) (*Result, error) {
 
 	for _, n := range spec.Notes {
 		note("note: %s", n)
+	}
+	for _, r := range renamed {
+		note("note: the volume is named %s, not %s: %s is the instance's name, and the names in a stack file are unique across kinds, so the file this run writes could not hold both (--no-file keeps the name as given and writes no file)", r.To, r.From, r.From)
 	}
 	if incusapi.IsRemote() {
 		var paths []string
@@ -151,6 +155,9 @@ func Run(opts Options) (*Result, error) {
 		kind := "container"
 		if spec.VM {
 			kind = "virtual machine"
+		}
+		for _, r := range renamed {
+			note("would refuse the run if a volume %s/%s or %s/%s exists already", r.Pool, r.From, r.Pool, r.To)
 		}
 		note("would create %s (%s) from %s in project %s (not started yet%s)", spec.Name, kind, spec.Image, project, ephemeral)
 		for _, p := range spec.Profiles {
@@ -193,6 +200,9 @@ func Run(opts Options) (*Result, error) {
 		} else if !found {
 			return result, fmt.Errorf("project %q does not exist: tink run does not create projects (they carry choices of their own). Create it first, for example `incus project create %s -c features.profiles=false` to share the default profile", opts.Project, opts.Project)
 		}
+	}
+	if err := checkRenamedVolumes(scoped, renamed); err != nil {
+		return result, err
 	}
 	q, err := instance.Qualify(scoped, spec.Image)
 	if err != nil {
@@ -268,17 +278,66 @@ func ownedBy(spec *instance.Spec, stack, project string) {
 	}
 }
 
-// stackNamesClash refuses a managed volume that has the instance's name when the run makes a stack. A stack's names are unique across kinds (the
-// resolver finds a dependency by name alone), so the file of such a run would not load; and the line that does it is the one Docker's own examples
-// give (-v app:/data --name app). It is refused before anything is made.
-func stackNamesClash(spec *instance.Spec, stack string) error {
+// renamedVolume is a managed volume that a run named after its instance, and the name the run gives it instead.
+type renamedVolume struct {
+	Pool, From, To string
+	Path           string // where the first mount of it is, for the line to write instead
+}
+
+// nameVolumesForStack gives a managed volume that has the instance's name the name NAME-data, when the run makes a stack. A stack's names are unique
+// across kinds (the resolver finds a dependency by name alone), so the file of such a run would not load; and the line that does it is the one
+// Docker's own examples give (-v app:/data --name app). It changes the devices of spec and returns what it renamed, for the output and for
+// checkRenamedVolumes. It refuses, before anything is made, when another mount of the same run already uses NAME-data: the two would become one
+// volume. Without a stack there is no file and nothing is renamed.
+func nameVolumesForStack(spec *instance.Spec, stack string) ([]renamedVolume, error) {
 	if stack == "" {
-		return nil
+		return nil, nil
+	}
+	to := spec.Name + "-data"
+	var clashing []string
+	for _, name := range sortedDeviceNames(spec.Devices) {
+		if dev := spec.Devices[name]; dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == spec.Name {
+			clashing = append(clashing, name)
+		}
+	}
+	if len(clashing) == 0 {
+		return nil, nil
 	}
 	for _, name := range sortedDeviceNames(spec.Devices) {
+		if dev := spec.Devices[name]; dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == to {
+			return nil, fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but another mount of this run (%s) uses a volume of that name already, and the two would become one. Nothing was made. Give the volume a name of its own (-v NAME:%s), or pass --no-file to make the instance without a file", spec.Name, to, dev["path"], spec.Devices[clashing[0]]["path"])
+		}
+	}
+	var out []renamedVolume
+	seen := map[string]bool{}
+	for _, name := range clashing {
 		dev := spec.Devices[name]
-		if dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == spec.Name {
-			return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so the file this run writes would not load. Nothing was made. Give the volume a name of its own (-v %s-data:%s), or pass --no-file to make the instance without a file", dev["source"], spec.Name, dev["path"])
+		if !seen[dev["pool"]] {
+			seen[dev["pool"]] = true
+			out = append(out, renamedVolume{Pool: dev["pool"], From: spec.Name, To: to, Path: dev["path"]})
+		}
+		dev["source"] = to
+	}
+	return out, nil
+}
+
+// checkRenamedVolumes refuses the new name when a volume of either name exists already, before anything is made. With the old name, the person may
+// mean that volume, and the run would leave its data behind in favour of an empty one. With the new name, the run would mount whatever that volume
+// holds. In neither case can the run know, so it says which volume it found and what to write.
+func checkRenamedVolumes(server incus.InstanceServer, renamed []renamedVolume) error {
+	for _, r := range renamed {
+		for _, name := range []string{r.From, r.To} {
+			_, _, found, err := incusapi.LookupVolume(server, r.Pool, "custom", name)
+			if err != nil {
+				return fmt.Errorf("reading volume %s/%s: %w", r.Pool, name, err)
+			}
+			if !found {
+				continue
+			}
+			if name == r.From {
+				return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but a volume %s/%s exists already, and the run would leave it and what it holds behind. Nothing was made. To use that volume, pass --no-file (the instance is made without a file); to start with an empty one, name it yourself (-v NAME:%s)", r.From, r.To, r.Pool, r.From, r.Path)
+			}
+			return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but a volume %s/%s exists already, and the run would mount it with whatever it holds. Nothing was made. To use that volume, name it (-v %s:%s); otherwise give the volume another name, or pass --no-file", r.From, r.To, r.Pool, r.To, r.To, r.Path)
 		}
 	}
 	return nil
