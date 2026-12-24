@@ -79,9 +79,11 @@ tink plan status.yaml          # no changes
 
 **Whose is it.** Every object `plan apply` creates for a named stack carries two stamps from the creation request on: the stack's name (`user.tink.intent.stack`) and the address of the object itself (`user.tink.intent.resource`), so that a copy (`incus copy` keeps every `user.*` key) can be told from the original. Beside them is a record of what was applied (`user.tink.intent.applied`). An object that already exists is not claimed by an ordinary apply; `tink plan apply --adopt` claims what the stack declares, in one pass that restarts nothing. See [docs/ownership.md](docs/ownership.md).
 
-**What `plan` tells you besides changes:** what is blocked and why; image drift, by fingerprint; a volume with no backup answer; and, for each object that exists, what it carries that the stack does not declare ([docs/plan-extras.md](docs/plan-extras.md)). `plan apply` exits non-zero when it leaves anything blocked.
+**What `plan` tells you besides changes:** what is blocked and why; image drift, by fingerprint; a volume with no backup answer; and, for each object that exists, what it carries that the stack does not declare ([docs/plan-extras.md](docs/plan-extras.md)). A NIC on a network that does not exist is blocked in the plan, not found out by the apply. `plan apply` prints each resource as it finishes, and says when it starts creating an instance and every 30 seconds while the server is still fetching its image.
 
-**What tink removes today.** On an object the stack declares: a setting, a device or a firewall rule that the stack applied before and no longer declares. Anything set by hand stays. Removing a whole object that the stack no longer declares is the next piece of the MVP.
+**What tink removes.** On an object the stack declares: a setting, a device or a firewall rule that the stack applied before and no longer declares. Anything set by hand stays. And whole objects: what carries the stack's stamps and is in none of the files given is listed by `plan` and deleted by `plan apply` after it asks (`--yes` answers for a script). Storage volumes and virtual machines hold data, so they are kept and listed until `--delete-data`; what something else still uses is kept too. Nothing is deleted when a file failed to load or the apply left anything blocked or failed ([docs/ownership.md](docs/ownership.md#removing-what-is-no-longer-declared)).
+
+**Exit statuses, for scripts.** `plan`: 0 no changes, 2 there are changes (deletions count), 3 something is BLOCKED, 1 a failure. `plan apply`: 0 converged, 3 something was left BLOCKED or SKIPPED, 4 converged but what is no longer declared was not deleted (nobody said yes), 1 a failure. Both end with a `summary:` line.
 
 ## Secrets
 

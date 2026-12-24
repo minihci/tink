@@ -39,6 +39,8 @@ tink fills gaps; it does not replace what it builds on. It gives a home lab or a
 | BLOCKED | a plan result for something tink refuses to touch, with the reason | yes |
 | disruption guard | a change that could interrupt running instances is blocked unless the resource says `disruptive: true`. Attaching or changing an ACL (`security.acls*` on a network) is not counted | yes (networks) |
 | extras | things on the server that the stack does not declare and that are not this stack's own; reported and left alone | yes |
+| no longer declared | an object that carries both stamps of a stack and that none of the files given declares. `plan` lists it and `plan apply` deletes it after asking ([docs](ownership.md#removing-what-is-no-longer-declared)) | yes |
+| kept | no longer declared, and not deleted: it holds data (a storage volume, a virtual machine; `--delete-data` deletes it) or something that stays still uses it. Listed on every plan, never a change | yes |
 | helper | the container Incus keeps running for tink: it runs `tink daemon run` (the backup scheduler and the job executor) under a certificate of its own. Incus starts it at boot, so tink writes no init scripts. There is one, and the word means nothing else ([helper.md](helper.md)) | yes |
 | backup target, copy, restore point | where copies go, a copy made there, a verified copy you can restore from | yes |
 | secret | `${secret:NAME}` in an instance's `environment.*`, encrypted with an age identity | yes |

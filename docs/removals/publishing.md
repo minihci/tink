@@ -138,7 +138,7 @@ devices:
 
 Keep the names. A bridge or an ACL under a new name is a new object, and the old one stays on the server beside it.
 
-**Do not leave them out.** They carry the stack's stamps, so a version of tink that deletes what a stack no longer declares will list a bridge and an ACL that the stack stopped declaring. Something still in use is kept and the plan says what uses it, but the list should be empty after this rewrite, and an ACL that is still attached is the only thing between the stack's apps and the rest of the server.
+**Do not leave them out.** They carry the stack's stamps, and tink deletes what a stack no longer declares after asking ([ownership.md](../ownership.md#removing-what-is-no-longer-declared)), so `plan` lists a bridge and an ACL that the stack stopped declaring. Something still in use is kept and the plan says what uses it, but the list should be empty after this rewrite, and an ACL that is still attached is the only thing between the stack's apps and the rest of the server.
 
 ### A file with `derive:`
 

@@ -259,7 +259,7 @@ volume snapshots do not block a rebuild.
 
 ## Exit status
 
-`tink plan apply` ends with one summary line and exits non-zero if it left
+`tink plan apply` ends with one summary line and exits with status 3 if it left
 anything unconverged:
 
 ```
@@ -275,8 +275,18 @@ An exit status of 0 therefore means converged. Specifically:
   and counted as blocked: it lives inside something that is not converged.
 - A resource that merely `depends_on` a blocked instance still runs; that
   dependency means "must exist first", not "must be current".
-- A resource that **fails** stops the apply after its level, as before. If several resources in that level fail, every error is printed, one per line, in the level's order.
-- `tink plan` is read-only and exits 0 even when it shows BLOCKED.
+- A resource that **fails** stops the apply after its level, as before, and the exit status is 1. If several resources in that level fail, every error is printed, one per line, in the level's order.
+- `tink plan` is read-only, ends with a `summary:` line of its own, and says with its exit status what it found: 0 for no changes, 2 when `apply` would change something, 3 when anything is BLOCKED (also when there are changes besides).
+
+The statuses of both commands:
+
+| | `tink plan` | `tink plan apply` |
+|---|---|---|
+| 0 | the server matches the stack | converged |
+| 1 | a failure (a file that does not load, a server that does not answer) | a failure |
+| 2 | `apply` would create, update, rebuild or delete something | |
+| 3 | something is BLOCKED | something was left BLOCKED or SKIPPED |
+| 4 | | converged, and what the stack no longer declares was not deleted: nobody said yes ([ownership.md](ownership.md#removing-what-is-no-longer-declared)) |
 
 ## Limits
 

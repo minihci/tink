@@ -44,6 +44,7 @@ A `project:` is a load error: networks are server-global unless a project has `f
 ## What `plan` and `plan apply` do
 
 - **Missing:** `would create`; apply creates a managed bridge with the declared config. If you declare `ipv4.address: auto` (or `ipv6.address: auto`) Incus picks the subnet.
+- **Named by a NIC and nowhere:** an instance or a profile with a NIC on a network that the stack does not declare and the server does not have is `BLOCKED` in the plan, with the device and the network named. Declare the network (`kind: network`) or create it first. If the server cannot be asked, it is a warning and the apply finds out.
 - **Present and equal:** `no changes`. Keys Incus added itself (`volatile.*`, the concrete subnet it picked) are never drift; the comparison is one-directional, as for profiles.
 - **`auto` addresses:** Incus stores the address it picked, not the word `auto`. So a declared `auto` is satisfied by any real address and is never written over one, because writing it would ask Incus to pick a new subnet and move every instance on the bridge. If the network has no address (or `none`) a declared `auto` is a change.
 - **Present and different, nothing on it:** `would update`; apply merges the declared keys into the live config.

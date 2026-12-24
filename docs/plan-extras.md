@@ -28,6 +28,8 @@ The line lists what is **on the object and not in the stack**: for an instance i
 removed because of it: not by `plan`, not by `plan apply`, and the exit status does not change. Config **values are never printed**, only key names.
 It is information for someone asking "is this instance exactly what my YAML says?". Declare a thing to manage it, or leave it and ignore the line.
 
+This is about what is **on** an object the stack declares. A whole object that the stack made and no longer declares is another matter: `plan` lists it and `plan apply` deletes it after asking ([ownership.md](ownership.md#removing-what-is-no-longer-declared)).
+
 ## What is not counted
 
 The instance is first reduced to what a person set, the same way `tink export` does it, so these are never listed:

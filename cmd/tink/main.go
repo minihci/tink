@@ -239,6 +239,16 @@ plan only ever reads -- there's no --dry-run flag here because there's
 nothing to opt out of. Run "tink plan apply" on the same files to
 actually converge.
 
+The files given are the stack. An object on the server that carries both
+of the stack's stamps and that none of the files declares is listed as
+no longer declared: what "tink plan apply" would delete after asking, and
+what it keeps (a storage volume and a virtual machine hold data; a thing
+that something else still uses). See docs/ownership.md.
+
+plan ends with a "summary:" line, and its exit status says what it found:
+0 no changes, 2 apply would change something (a deletion counts), 3
+something is BLOCKED, 1 a failure.
+
 plan also compares the image each instance was built from with the
 image its YAML names, by asking the registry what the YAML's reference
 resolves to now (--offline skips that). What a difference means is
@@ -342,10 +352,22 @@ in here, so nothing can go stale between the two. If a real workflow
 ever needs to apply exactly what a specific "tink plan" run showed,
 possibly later or by someone else, that gap is the reason to add one.
 
-apply ends with a one-line summary and exits non-zero if it left
-anything BLOCKED or SKIPPED, so an exit status of 0 means converged.
-An instance with image drift is only converged by apply if its YAML
-says update: rebuild; see docs/image-updates.md.
+apply prints each resource as it finishes, ends with a one-line summary
+and exits with status 3 if it left anything BLOCKED or SKIPPED, so an
+exit status of 0 means converged. An instance with image drift is only
+converged by apply if its YAML says update: rebuild; see
+docs/image-updates.md.
+
+After converging, apply lists what the stack owns on the server and none
+of the files given declares any more, and asks before it deletes it. The
+files given ARE the stack: a file left off the command line makes what
+it declares "no longer declared". Only an object with both of the stack's
+stamps is ever listed. Storage volumes and virtual machines hold data and
+are kept unless --delete-data is given, which asks again with a list of
+its own; what something else still uses is kept too. --yes answers the
+questions for a script. Without a terminal and without --yes nothing is
+deleted and the exit status is 4. Nothing is deleted either when the
+apply left anything blocked or failed. See docs/ownership.md.
 
 Every object apply creates for a stack that has a name (a kind: stack document)
 carries two stamps from the creation request on: the stack's name in

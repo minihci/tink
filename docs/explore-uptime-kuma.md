@@ -139,7 +139,8 @@ level 2:
   changed is `listen`; a field-level `device.proxy0.listen: tcp:0.0.0.0:3101 -> tcp:0.0.0.0:3201` would be
   much easier to read.
 - **O22. `plan` exits 0 while an instance is BLOCKED.** Fine for a read-only command (the docs say `apply` is
-  what exits non-zero), but a CI use would want `plan --exit-code` or similar.
+  what exits non-zero), but a CI use would want `plan --exit-code` or similar. (Changed since: `plan` exits 2 when
+  there are changes and 3 when anything is BLOCKED, see [image-updates.md](image-updates.md#exit-status).)
 - **O23. A typo is a hard error with a good message** ("tink rejects fields it does not know ... check the
   spelling"): the strictness is the right call.
 - **O24. Running `tink plan` on the laptop without `--remote`** says `dial unix /var/lib/incus/unix.socket: no such

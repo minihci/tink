@@ -15,7 +15,7 @@ tink is a convergence tool for Incus. A person declares a workload in a file; ti
 
 What tink must remember it writes on the objects themselves, under `user.tink.*`, so the state stays with the thing it describes **[docs]**: which stack an object belongs to and which object it was made for (two stamps, [ownership.md](ownership.md)), and what was last applied to it (the applied record).
 
-**Where the loop is incomplete today.** Two parts of the design are not built yet, and the roadmap says where each stands: `apply` removing an object the stack no longer declares (today it removes the settings, devices and rules a stack stopped declaring on an object it still declares, and lists the rest), and the helper putting back a setting that was changed by hand.
+**Where the loop is incomplete today.** One part of the design is not built yet, and the roadmap says where it stands: the helper putting back a setting that was changed by hand. `apply` does remove what a stack no longer declares: the settings, devices and rules on an object it still declares, and, after asking, the objects it stopped declaring ([ownership.md](ownership.md#removing-what-is-no-longer-declared)).
 
 ## How to get a stack
 

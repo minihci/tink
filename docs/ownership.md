@@ -1,6 +1,6 @@
 # Ownership stamps
 
-**The applied record (#312, the third intent key below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server on 2026-11-09 (L-2026-11-09f; see [Run live](#the-applied-record)).** **Status: phase 1 ("Write") is built and was run live on a disposable Incus 7.5.1 server (2026-10-20); phases 2 and 3 are not built. The resource stamp (#309, the second stamp below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server (2026-11-09, L-2026-11-09b): see [Run live](#run-live).** The design is issue #133 (the whole of it: the rules, the removal that is not built, the open questions); this page records what exists. Phase 1 is #127.
+**The applied record (#312, the third intent key below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server on 2026-11-09 (L-2026-11-09f; see [Run live](#the-applied-record)).** **Status: phase 1 ("Write") is built and was run live on a disposable Incus 7.5.1 server (2026-10-20); phases 2 and 3 are not built. The resource stamp (#309, the second stamp below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server (2026-11-09, L-2026-11-09b): see [Run live](#run-live).** **Removing an object the stack no longer declares is built and was run live on Incus 7.8 on 2026-12-24 (L-2026-12-24): see [Removing what is no longer declared](#removing-what-is-no-longer-declared).** The design was issue #133, and for the removal it is the [MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 3; this page records what exists. Phase 1 is #127.
 
 An ownership stamp is one config key, `user.tink.intent.stack`, whose value is the name the stack gives itself with a `kind: stack` document. It answers "which stack made this object?" from the object, without a state file, the way a volume's backup policy already lives on the volume. It is a record, not a lock. It is one of tink's *intent* keys (written from the declaration, under `user.tink.intent.`); what an intent key is, and the outcomes beside it, is defined once, in the [glossary](glossary.md#key-classes) and `internal/ownership`.
 
@@ -137,6 +137,74 @@ A project and an image are create-only for everything else, so each gets a narro
 
 A running **virtual machine** can be stamped live, but Incus marks it as needing a reset (`volatile.vm.needs_reset`), so its next reboot is a full restart and not a warm one. Adopt prints a line for it; it cannot be avoided.
 
+## Removing what is no longer declared
+
+A stack is the files `tink plan` or `tink plan apply` was given. An object on the server that carries **both** stamps of that stack (its name, and the object's own address) and that no document in those files declares is **no longer declared**. `plan` lists it, and `plan apply` deletes it after asking. This is the MVP design's section 3; the code is `internal/resolve/remove.go` and `cmd/tink/remove.go`.
+
+```
+$ tink plan a.yaml
+level 0:
+  storage-volume/shop-data: no changes
+level 1:
+  instance/web: no changes
+no longer declared, would delete after asking (1). Stack shop is what these files declare: a.yaml
+  instance/default/cache (a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted)
+summary: 1 to delete
+```
+
+**What is never listed.** An object with no stamp, an object another stack stamped, a copy (an `incus copy` keeps the stamps of what it was copied from, so its resource stamp names another object) and an object with the owner stamp and no resource stamp yet. They are not the stack's to delete, so they are not on the list, not even as kept. A stack with no name (no `kind: stack` document) owns nothing and lists nothing.
+
+**What is listed and kept.**
+
+- **Data.** A custom storage volume and a virtual machine hold what the stack file cannot make again. They are listed as `kept, holds data` on every plan and every apply, and they stay until `tink plan apply --delete-data`. A container is not data: its root disk goes with it, and the line says so, and says which volumes are objects of their own.
+- **What something that stays still uses.** A profile used by an instance that is not on the list, a bridge with such an instance on it, an ACL on such a bridge, a volume attached to one, and a project that would still hold anything. The line names what uses it (`kept, still used by instance/default/other`).
+
+A kept object is not a change: it does not change `plan`'s exit status and it is not asked about. It stops being listed when it is declared again, when it is deleted, or when its stamps are taken off by hand (`incus storage volume unset POOL NAME user.tink.intent.stack`, and the same for `user.tink.intent.resource`). A kept volume that carries a copy policy keeps being copied by the helper until then ([volume-backup.md](volume-backup.md)).
+
+**The question.** `plan apply` first converges what the files declare. Then it prints the list, with the stack's name and the files it was read from, and asks `Delete these N object(s)? [y/N]`. Only `y` or `yes` deletes.
+
+```
+$ tink plan apply a2.yaml
+summary: 0 converged, 0 changed, 0 blocked, 0 failed
+no longer declared by stack shop, and kept (1):
+  storage-volume/default/default/shop-data: kept, holds data (`tink plan apply --delete-data` deletes it)
+no longer declared, to delete (2). Stack shop is what these files declare: a2.yaml
+  instance/default/cache (a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted)
+  instance/default/web (a container: its root disk goes with it; its volumes (shop-data) are objects of their own)
+Delete these 2 object(s)? [y/N] y
+instance/default/cache: deleted
+instance/default/web: deleted
+deleted 2 object(s) that stack shop no longer declares
+```
+
+Nothing is deleted when:
+
+- the answer is anything but yes (exit status 4);
+- there is no terminal to ask on and `--yes` was not given (exit status 4). `--yes` is the answer for a script;
+- a file failed to load: the command ends before it reads the server;
+- the apply left anything BLOCKED or SKIPPED, a resource failed, or it was interrupted (exit status 3 or 1). `--yes` does not change this. The server is then not what the files say, and a deletion is the one change that cannot be taken back.
+
+**The files are the stack.** Leaving a file off the command line makes everything it declares "no longer declared". That is why the heading names the files that were read, and why the list is shown before anything is asked. A stack of nothing but its `kind: stack` document lists everything the stack owns, which is how a whole stack is taken down.
+
+**`--delete-data`** deletes the first list as above, then reads the server again and prints a second list under `--delete-data: data, and what can only go with it, to delete`: the volumes, the virtual machines, and what could not go before them (a bridge a virtual machine was on, a project that held a volume). It has a question of its own, `Delete these N object(s)? Data that is deleted cannot be brought back.` `--yes` answers both.
+
+**The order** is the one the server accepts: instances (a running one is stopped first), profiles, volumes, images, networks, ACLs, and a project last. A project goes only when nothing would be left in it but its default profile and the server's cached copies of pulled images, which go with it. Deleting stops at the first failure and says what was deleted and what is left; the next apply reads the server again and goes on from there.
+
+**Images.** An image a `kind: image` document imported carries the stamps, so it is listed and deleted like a profile when the document goes. It is not treated as data: the file it was imported from is the stack's.
+
+**Who deletes.** Only `tink plan apply`, after the question. The helper's daemon never calls this code.
+
+**What the server must allow.** The list is read with the calls that span all projects. What a client certificate restricted to some projects gets from them has not been tried.
+
+**Run live** (L-2026-12-24, Incus 7.8, the tink of this change, containers only):
+
+- A stack of two files with three containers and two volumes. `plan` with one of the files listed two containers to delete and one volume kept, and exited 2. `plan apply` with that file and no terminal deleted nothing and exited 4; on a terminal, answering `n` printed `nothing was deleted` and exited 4. All three containers and both volumes were still there.
+- With a container and its volume taken out of a file, `plan apply` answered with `y` deleted the container; the volume stayed with its contents and was listed as kept; the next plan said `summary: no changes` and exited 0.
+- A resource that was BLOCKED, with `--yes`: `nothing was deleted: the apply did not converge`, exit status 3, every object still there.
+- A stack of only its name: `plan` listed two containers, a bridge and an ACL to delete, and two volumes and the project as kept. `plan apply --yes` deleted the four; `plan apply --yes --delete-data` then deleted both volumes and the project, with the one cached image in it.
+
+**Not run live:** a virtual machine (the lab has no KVM), an image from `kind: image`, a failure in the middle of a deletion and an interrupt during one (fakes only), and a certificate restricted to some projects.
+
 ## The stamps cannot be declared or exported
 
 - `validate` (the load of any stack file) refuses `user.tink.intent.stack` and `user.tink.intent.resource` (every key under `user.tink.intent.` is refused, by its prefix) in `config:` of every kind that has one, and in an image's `properties:`; for the owner stamp it names `--adopt` as the way to take an object that was made earlier.
@@ -172,4 +240,4 @@ Not run live: `tink helper status` reading those reasons (the status document wa
 
 ## Not built
 
-"Stamped elsewhere" as BLOCKED and `--adopt-from OLD` are not built. Removing an object the stack no longer declares is designed on top of the two stamps ([the MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 3) and is not built yet. The `kind: helper` instance is not stamped when the stack installs it.
+"Stamped elsewhere" as BLOCKED and `--adopt-from OLD` are not built. The `kind: helper` instance is not stamped when the stack installs it, so removing its document from a stack never lists it: `tink helper remove` removes a helper.
