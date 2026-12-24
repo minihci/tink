@@ -11,11 +11,11 @@ tink is a convergence tool for Incus. A person declares a workload in a file; ti
 1. **Declare** in a stack: YAML documents of different kinds (a project, a profile, a network, a network ACL, a storage volume, an instance, a file, a command to run), applied together.
 2. **Plan**: compare the declaration with what Incus reports. Say what would change, what is blocked and why, and what looks wrong. A plan only reads.
 3. **Apply**: make the change. Anything that could interrupt running work is blocked unless the declaration allows it.
-4. **Keep**: the helper runs the work that must keep happening (scheduled backup copies and their verification) and says when it cannot. See [the helper](#the-helper).
+4. **Keep**: the helper runs the work that must keep happening and says when it cannot: scheduled backup copies, and keeping what was applied as it was applied, so a setting changed by hand is put back after two minutes and a stopped instance is started again ([drift.md](drift.md)). See [the helper](#the-helper).
 
 What tink must remember it writes on the objects themselves, under `user.tink.*`, so the state stays with the thing it describes **[docs]**: which stack an object belongs to and which object it was made for (two stamps, [ownership.md](ownership.md)), and what was last applied to it (the applied record).
 
-**Where the loop is incomplete today.** One part of the design is not built yet, and the roadmap says where it stands: the helper putting back a setting that was changed by hand. `apply` does remove what a stack no longer declares: the settings, devices and rules on an object it still declares, and, after asking, the objects it stopped declaring ([ownership.md](ownership.md#removing-what-is-no-longer-declared)).
+**Who changes what.** `apply` makes the server match the files, and removes what a stack no longer declares: the settings, devices and rules on an object it still declares, and, after asking, the objects it stopped declaring ([ownership.md](ownership.md#removing-what-is-no-longer-declared)). The helper only puts back what the last apply made: it has no stack files, never deletes, stops or creates anything, and can be paused. An instance somebody deleted, or a file somebody edited inside one, is fixed by the next apply. What is not built yet is a message when the helper cannot do its work; the roadmap says where that stands.
 
 ## How to get a stack
 
@@ -47,7 +47,7 @@ Whether each is built, and how far it has been run live, is in the README's capa
 
 ## The helper
 
-**The helper** is a container Incus keeps running for tink. It runs `tink daemon run`: the backup scheduler and the job executor, under a certificate of its own ([helper.md](helper.md)). `kind: helper` in a stack adopts one that is there and installs one when there is none.
+**The helper** is a container Incus keeps running for tink. It runs `tink daemon run`: the backup scheduler, the job executor, and the comparison that keeps what stacks own as it was applied, under a certificate of its own ([helper.md](helper.md), [drift.md](drift.md)). `kind: helper` in a stack adopts one that is there and installs one when there is none.
 
 **Where the idea came from.** The first job was backups, which need something long-running to schedule them. Writing init scripts for each init system was not something tink wanted to take on. Incus is already started at boot, so a container that runs `tink daemon run` is a supervised long-running process with nothing for tink to install on the host. That is still the whole mechanism.
 

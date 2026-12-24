@@ -56,8 +56,9 @@ tink plan status.yaml          # no changes
 | `tink secret` | secrets encrypted with age in a file you can commit ([docs](docs/secrets.md)) | live on a real stack |
 | `tink backup run` / `restore` / `verify` / `forget` | copies of storage volumes to another pool or another Incus server, and restores that prove a copy is usable ([docs](docs/volume-backup.md)) | live: pool targets and an Incus remote over a tunnel |
 | `tink helper install` / `upgrade` / `remove` / `remote` / `status` | the helper: an Incus instance that runs `tink daemon run`, so scheduled work needs nothing installed on the host ([docs](docs/helper.md)) | live: installed from the published image, made the scheduled copies on its own, restarted after being killed, upgraded between releases. A host reboot has not been tried |
-| `tink daemon run` | what the helper runs: the backup scheduler and the job executor ([docs](docs/daemon-jobs.md)) | live, in the helper |
-| `tink daemon authz` | narrows the helper's certificate to what it does; a stack asks for it with `authz: narrow` on its `kind: helper` ([docs](docs/helper.md#narrowing-the-daemons-certificate)) | live on a local Incus 7.5.1 (L-2026-10-26c, L-2026-10-26d), not on a production-like host |
+| `tink daemon run` | what the helper runs: the backup scheduler, the job executor ([docs](docs/daemon-jobs.md)), and the comparison that puts back what was changed by hand ([docs](docs/drift.md)) | live, in the helper; drift correction live on Incus 7.8 under a narrowed certificate (L-2026-12-24). Not run live: an instance that will not start, a virtual machine |
+| `tink daemon pause --for 1h` / `resume` | the daemon puts nothing back for a while (at most 24 hours); it still reports and still copies ([docs](docs/drift.md#pausing)) | live on Incus 7.8 (L-2026-12-24) |
+| `tink daemon authz` | narrows the helper's certificate to what it does; a stack asks for it with `authz: narrow` on its `kind: helper` ([docs](docs/helper.md#narrowing-the-daemons-certificate)) | live on a local Incus 7.5.1 (L-2026-10-26c, L-2026-10-26d) and, with the rights for drift correction, on Incus 7.8 (L-2026-12-24); not on a production-like host |
 | `tink remote` / `--remote NAME` | run any command against a remote Incus server from the client configuration ([docs](docs/remote.md)) | live from a laptop |
 
 ## What a stack can say
@@ -70,7 +71,7 @@ tink plan status.yaml          # no changes
 | `network-acl` | a list of firewall rules, attached to a bridge or a NIC with `security.acls`. The rules of a declared ACL are converged: a rule dropped from the stack is removed ([docs](docs/network-acl.md)) |
 | `storage-volume` | a custom volume, with a `backup:` block: snapshots, copies, a verification, or `none:` with a reason ([docs](docs/volume-backup.md)) |
 | `backup-target` | where copies go: a pool, or another Incus server |
-| `instance` | a container, an OCI application container or a VM. `update` says what happens when its image moves: report, ignore, or rebuild ([docs](docs/image-updates.md)) |
+| `instance` | a container, an OCI application container or a VM. `update` says what happens when its image moves: report, ignore, or rebuild ([docs](docs/image-updates.md)). `state: stopped` declares it stopped ([docs](docs/drift.md#declared-stopped-state)) |
 | `file` | a file in an instance, placed before its first start when it is new ([docs](docs/first-start-files-design.md)) |
 | `exec` | a command in an instance, guarded so that it runs only when needed ([docs](docs/exec-output-check-design.md)) |
 | `image` | an image the server should hold |
@@ -80,6 +81,8 @@ tink plan status.yaml          # no changes
 **Whose is it.** Every object `plan apply` creates for a named stack carries two stamps from the creation request on: the stack's name (`user.tink.intent.stack`) and the address of the object itself (`user.tink.intent.resource`), so that a copy (`incus copy` keeps every `user.*` key) can be told from the original. Beside them is a record of what was applied (`user.tink.intent.applied`). An object that already exists is not claimed by an ordinary apply; `tink plan apply --adopt` claims what the stack declares, in one pass that restarts nothing. See [docs/ownership.md](docs/ownership.md).
 
 **What `plan` tells you besides changes:** what is blocked and why; image drift, by fingerprint; a volume with no backup answer; and, for each object that exists, what it carries that the stack does not declare ([docs/plan-extras.md](docs/plan-extras.md)). A NIC on a network that does not exist is blocked in the plan, not found out by the apply. `plan apply` prints each resource as it finishes, and says when it starts creating an instance and every 30 seconds while the server is still fetching its image.
+
+**What stays as you applied it.** The helper compares every object a stack owns with the record of what was applied to it. A setting, a device, an instance's profile list or a firewall rule that was changed by hand is put back after two minutes, and a stopped instance that is declared running is started again. A setting that needs a restart is put back only while the instance is stopped. The helper never deletes, stops or creates anything; `tink daemon pause --for 1h` has it leave everything alone for a while, and `heal: none:` with a reason on a resource has it only report that one. `plan` ends with what it did and what it could not do ([docs/drift.md](docs/drift.md)).
 
 **What tink removes.** On an object the stack declares: a setting, a device or a firewall rule that the stack applied before and no longer declares. Anything set by hand stays. And whole objects: what carries the stack's stamps and is in none of the files given is listed by `plan` and deleted by `plan apply` after it asks (`--yes` answers for a script). Storage volumes and virtual machines hold data, so they are kept and listed until `--delete-data`; what something else still uses is kept too. Nothing is deleted when a file failed to load or the apply left anything blocked or failed ([docs/ownership.md](docs/ownership.md#removing-what-is-no-longer-declared)).
 
@@ -143,7 +146,9 @@ internal/backupmeta/ what tink records on a volume (policy key, stamps, markers)
 internal/volbackup/  copy, restore and verify a storage volume - see docs/volume-backup.md
 internal/backuprun/  tink backup run: decide which copies are due, make them
 internal/authz/      the rules for the helper's certificate, as an Incus authorization scriptlet
-internal/daemon/     tink daemon ... (workers, the backup scheduler, the status document, the reconcile loop)
+internal/drift/      what the daemon compares and puts back: an owned object against its applied record; it has no call that deletes, stops or creates - see docs/drift.md
+internal/working/    the mark tink leaves on an object it is working on (user.tink.outcome.working), so the daemon leaves it alone
+internal/daemon/     tink daemon ... (workers, the backup scheduler, the status document, the event-woken loop the comparison runs on)
 internal/jobs/       the daemon's job queue, a directory - see docs/daemon-jobs.md
 internal/helper/     tink helper ... - see docs/helper.md
 internal/remote/     tink remote ..., the client configuration --remote uses - see docs/remote.md

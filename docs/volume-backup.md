@@ -300,6 +300,8 @@ tink backup verify  VOLUME --from TARGET [--snapshot STAMP]
 default the newest. Restore makes a new local volume (scrubbed of the copy markers and every other outcome, so it can never be mistaken for a restore point);
 verify restores to a scratch volume and runs the declared check as before, and stamps `verified-from` with the target's name.
 
+**Swapping a restored volume in is yours to do, and the daemon should be paused for it.** `restore` makes a new volume and stops nothing. To put it in the place of the old one you stop the instance, change its device and start it; the daemon starts a stopped instance that is declared running after two minutes, and puts a changed device back. So run `tink daemon pause --for 1h` first, change the stack to name the restored volume, `plan apply`, and `tink daemon resume` ([drift.md](drift.md#pausing)).
+
 **The source volume does not have to exist.** Restoring from a target is for the case where it is gone, so neither command looks for
 it. If it is gone, `verify` still runs the check but cannot record the result, and says "NOT recorded".
 

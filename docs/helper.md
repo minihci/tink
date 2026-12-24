@@ -1,6 +1,6 @@
 # The helper
 
-The helper is an Incus instance that runs `tink daemon run` next to the data: the backup scheduler and the job executor. It is where tink does work that needs nothing from the host's own filesystem or processes, so it behaves the same under `--remote`.
+The helper is an Incus instance that runs `tink daemon run` next to the data: the backup scheduler, the job executor, and the comparison that keeps what stacks own as it was applied ([drift.md](drift.md)). It is where tink does work that needs nothing from the host's own filesystem or processes, so it behaves the same under `--remote`.
 This page is the design and the reference for what exists: **`tink helper install`, `upgrade` and
 `remove`, `remote add|list|remove`, `status`, the status document, the image and its release, and what `plan` and `apply` do with the helper.**
 
@@ -17,7 +17,7 @@ The helper is tink's long-running self: the part that acts when nobody is at a t
 | What happens | What the helper does | Built? |
 |---|---|---|
 | a backup copy is overdue (time) | makes the copy. It does not check restores: **the daemon never runs `tink backup verify`**, a person does, and `plan` warns when one is overdue | yes **[live]** |
-| an instance's settings, devices or profile list, or an ACL's rules, were changed by hand | will put back what the last apply recorded on the object (`user.tink.intent.applied`, [ownership.md](ownership.md#the-applied-record)) | not built: [the MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 4 |
+| a setting, a device, an instance's profile list or an ACL's rules were changed by hand, or an instance that is declared running was stopped | puts back what the last apply recorded on the object (`user.tink.intent.applied`, [ownership.md](ownership.md#the-applied-record)) once that has lasted two minutes, and starts the instance. It never deletes, stops or creates anything, and `tink daemon pause --for 1h` has it leave things alone for a while ([drift.md](drift.md)) | yes **[live]** |
 | the helper itself stops, or a copy keeps failing | says so in its status document, which `tink helper status` judges | yes; nothing yet *delivers* the message (the design's section 6) |
 
 **It works from the objects, not from the stack.** The helper has no copy of the stack files and no key to the secrets. It finds its work in what `plan apply` wrote on the objects: the backup policy on a volume, and the applied record on everything tink made.
@@ -84,7 +84,7 @@ The host verifies nothing secret until the helper has verified the host, by the 
   lifecycle event for a PATCH carries no requestor at all, so those writes (one on change and one per heartbeat) are not attributed. They are
   bookkeeping on the helper's own instance; the operations that move data are attributed. With the status volume the write is a volume update, the
   same call as a copy stamp, and it is attributed the same way: on Incus 7.5.1 a restart of the helper produced one `storage-volume-updated` lifecycle event on the status volume with requestor protocol `tls` and username the helper certificate's fingerprint, from `127.0.0.1` through a proxy device and from the container's own address over the network **[lab, 2026-10-17]**.
-- **Not confined, unless you narrow it** ([Narrowing the daemon's certificate](#narrowing-the-daemons-certificate)). By default the certificate is unrestricted: it has the reach of root on the host. A restricted certificate is a boundary against the host only inside a project that is also `restricted=true` (an authorization lab
+- **Not confined** ([Narrowing the daemon's certificate](#narrowing-the-daemons-certificate) limits it, and says how far). By default the certificate is unrestricted: it has the reach of root on the host. Narrowed, it can still edit the instances that stacks own, because the daemon puts their settings back, and an edit right on an instance is a way to the host. A restricted certificate is a boundary against the host only inside a project that is also `restricted=true` (an authorization lab
   measured this); on its own it is not, and nothing here claims one.
 
 **When it is "down", and how fast you hear it.** `tink helper status` also checks the host's trust store (if it may read it): a helper whose
@@ -242,6 +242,8 @@ either way. `Ctrl-C` stops following and leaves the job running.
   the note says so.) With a helper there, that note is not shown, and the next point applies. This replaced a warning that was printed for every volume with copies
   whether or not anything ran them, which is to say a warning nobody read.
 - **A `kind: helper` document makes all of this part of the plan** ([above](#declaring-it-in-a-stack)): the helper's health is reported on its own line, not only as a closing note.
+- **`plan` tells you what the daemon did and could not do about the stack's objects**: the pause, each object that is drifted, blocked or failing, and what it put back or started again in the last day ([drift.md](drift.md#what-you-see)). Information, never a change.
+- **`plan apply` keeps the rules of a narrowed certificate current** ([below](#narrowing-the-daemons-certificate)): it rewrites them at its end when it created or deleted an object the daemon keeps.
 - **They tell you when the helper is not well.** `tink plan` and `tink plan apply` end with a note when the server has a helper that is degraded or down
   (skipping a volume, failing a copy, a failed last job, stopped, silent, or without its certificate), the same judgement `tink helper status` makes. A note, never a
   failure, and nothing is said when there is no helper or it is healthy.
@@ -292,11 +294,11 @@ volume is not followed.
 
 `internal/daemon/reconciler.go` is a loop that runs a pass when the server changes: it subscribes to the Incus event stream, waits two seconds so that a burst of changes is one pass, runs a full pass after every subscription (nothing is replayed after a reconnect), subscribes again with a growing wait when the stream drops, and never goes longer than a resync interval between passes whatever the events say. Each thing a pass looks at gives one result (`internal/observe`): a state, a fixed reason, and since when, which is what the [states list](#the-states-list) carries.
 
-**Nothing starts it in this version.** It was built to keep generated files in step and is kept because drift correction ([the MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 4) runs on it. The flags that used to start it are gone ([removals/publishing.md](removals/publishing.md#a-helper-started-with-the-reconcile-flags)).
+**What runs on it is the comparison of [drift.md](drift.md)** (`internal/drift`, started by `tink daemon run` unless `--drift off`). For that it wakes on the events after which an object may differ from what was applied, or may have stopped differing (an instance, a profile, a custom volume, a network or a network ACL created, edited or renamed, and an instance started or stopped), resyncs every minute, and runs again at the instant a pass says it is waiting for: the end of a grace period, of a pause, or of the wait between two starts. A pass that could not read the server reports that and keeps what the last pass found, so a state's `since` is not lost to one failed read. The loop was built to keep generated files in step; the flags that started it then are gone ([removals/publishing.md](removals/publishing.md#a-helper-started-with-the-reconcile-flags)).
 
 ## Narrowing the daemon's certificate
 
-**Status: built (#252); unit-tested, and run live on a local Incus 7.5.1 server on 2026-10-26 (L-2026-10-26c). Declaring it in a stack (`authz: narrow`, #284) is unit-tested against fakes and was run live on the same server (L-2026-10-26d).** Nothing narrows a certificate until you run `apply`, or a stack that says `authz: narrow` is applied.
+**Status: built (#252); unit-tested, and run live on a local Incus 7.5.1 server on 2026-10-26 (L-2026-10-26c). Declaring it in a stack (`authz: narrow`, #284) is unit-tested against fakes and was run live on the same server (L-2026-10-26d). The rights for keeping what stacks own as applied were measured and run live on Incus 7.8 on 2026-12-24 (L-2026-12-24), with a helper installed by `tink helper install` and narrowed by `authz: narrow`.** Nothing narrows a certificate until you run `apply`, or a stack that says `authz: narrow` is applied.
 
 The daemon's certificate is trusted without restriction, and an unrestricted certificate can do anything on the server, including what reaches the host as root (an edit right on an instance covers its devices). `tink daemon authz` narrows it to what the daemon does, without touching anyone else:
 
@@ -308,14 +310,16 @@ tink daemon authz remove
 
 It generates an authorization scriptlet (`internal/authz`) and routes the class of unrestricted TLS clients to it (`authorization.client.tls: scriptlet`). The script gives the daemon's certificate, found by its name in the trust store (`--identity`, default `tink-helper`, the name `tink helper install` gives it) and identified by its fingerprint, exactly its rules, and judges **every other client as Incus judges it without the script** (an unrestricted TLS client and an OIDC client are allowed, anything else is not). The certificate itself is not enrolled again: it is narrow from the moment the scriptlet and the route are installed, in one write. Give `plan` and `apply` the status volume the daemon publishes on; with what the server holds, it decides the rules.
 
-**The rules** are the pairs the daemon was asked for, recorded on Incus 7.5.1 (the daemon as a TLS client against a scriptlet that logged every request: a scheduler, a copy with its restore point and the status write), and no others:
+**The rules** are the pairs the daemon was asked for, recorded with the daemon as a TLS client against a scriptlet that logged every request (on Incus 7.5.1: a scheduler, a copy with its restore point and the status write; on Incus 7.8: a comparison that put back one object of each kind and started a stopped instance), and no others:
 
-| Reads, everywhere | the server, projects, pools, volumes, images |
+| Reads, everywhere | the server, projects, pools, volumes, images, instances, profiles, networks, network ACLs, and the lifecycle events of every project |
 |---|---|
-| Writes | the config of its status volume; for each volume that carries a copy policy, its config and snapshots, and the restore points it creates on a target pool of this server (`VOLUME-bk-*`) |
-| Never | an instance's config or devices, its files, exec, a state change of any instance, creating instances, networks, projects, certificates, the server's config, privileged events, and any volume it does not copy |
+| Writes | the config of its status volume; for each volume that carries a copy policy, its config and snapshots, and the restore points it creates on a target pool of this server (`VOLUME-bk-*`); **each object a stack owns that carries an applied record** (an instance, a profile, a custom volume, a network, a network ACL: an edit right on that object by name), and the state of such an instance |
+| Never | an edit right on an instance, a profile, a network or an ACL that no stack owns; an instance's files, exec, console, snapshots or backups, even one a stack owns; creating instances, projects, certificates, the server's config, privileged events, and any volume it neither copies nor keeps |
 
-The volumes it copies are read from the server when the script is generated, so a volume added later is not covered until `plan` or `apply` runs again.
+**What the write rights mean.** An edit right on an instance covers its devices, and a device can be a way into the host. Before the daemon corrected anything its certificate held no edit right on any instance, and the narrowing was close to a confinement. A daemon that puts back an instance's settings needs that right on the instances it keeps, so on a server where it corrects, the narrowing limits the certificate to **the objects tink made** and is not a confinement: whoever holds the certificate can change those instances. Incus's edit right also includes delete. What keeps the daemon from deleting is that the code that does this work has no call that deletes, stops or creates (`internal/drift`, and a test that reads the package for one). The rules are the same whether the daemon runs with `--drift correct` or `--drift report`.
+
+The volumes it copies and the objects it keeps are read from the server when the script is generated, and each is named in a rule, so the script is out of date as soon as an apply creates or deletes one. **`plan apply` ends by rewriting it** when the server is narrowed by a scriptlet of tink's, and says so in one line (`daemon: the rules of its narrowed certificate were rewritten ...`); it does not touch a server that is not narrowed. If that write fails (the person applying may not edit the server's config) the apply still succeeds, with a warning that names `tink daemon authz apply`. Until the rules are rewritten the daemon cannot write the new object and reports it as one it could not put back.
 
 **What it will not do.** It replaces a scriptlet only when it starts with tink's marker line, and refuses, saying why, when `authorization.scriptlet` holds anything else or when `authorization.client.tls` is set to something other than the scriptlet. It refuses a restricted certificate: Incus judges those by `authorization.client.tls-restricted`, a different class that this does not route. It never runs for the local Unix socket, which is the way back: **`incus config unset authorization.client.tls` on the host undoes it**, and `tink daemon authz remove` does the same and deletes the script.
 
@@ -370,6 +374,7 @@ was read, **keeping every other key as it was**; if the volume changed in betwee
 | `job-proto`, `policy-proto` | the job-directory protocol it speaks, and the **newest copy-policy protocol it can read** |
 | `written-at`, `heartbeat` | when it was written (an RFC 3339 UTC instant to the whole second), and how often it is written when nothing changes (a Go duration string, `10m0s`) |
 | `states` | **one list** of what the daemon found, one record for each thing it keeps or watches ([The states list](#the-states-list)) |
+| `paused-until` | when the pause the daemon read ends (`tink daemon pause`, [drift.md](drift.md#pausing)); left out when it is not paused |
 | `events` | the last few things the daemon did, at most 20, the oldest first ([The events list](#the-events-list)) |
 | `last-job` | the newest finished job: `id`, `state`, `finished-at` |
 | `running-jobs`, `queued-jobs`, `draining` | the jobs in the job directory right now (left out when zero), and whether the helper is starting none (an upgrade waits for `running-jobs` to reach zero) |
@@ -380,15 +385,15 @@ phrases, and the detail stays in the job's log.
 
 ### The states list
 
-**Status: built (#310); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09b), with the reconciler that kept generated files, which has since been removed:** a state kept its `since` while it and its reason stayed the same, got a `since` of its own when it changed, and the states and events were unchanged after two daemon restarts. What fills the list today is the backup scheduler.
+**Status: built (#310); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09b), with the reconciler that kept generated files, which has since been removed:** a state kept its `since` while it and its reason stayed the same, got a `since` of its own when it changed, and the states and events were unchanged after two daemon restarts. What fills the list today is the backup scheduler and the comparison of what stacks own with what was applied ([drift.md](drift.md); run live on Incus 7.8, L-2026-12-24).
 
 `states` replaced three lists (`skipped`, `failing`, `reconciles`) that had two shapes, so that health and a notifier iterate one thing (what to do about a helper that still publishes the old document: [the removal page](removals/status-states-list.md)). Each record says what
 was found and since when:
 
 | Field | Meaning |
 |---|---|
-| `what`, `resource`, `target` | what is kept or watched and which one of it. `what` is `backup` (a volume or a copy; `resource` is the volume and `target` the copy's other end) |
-| `state` | `converged` (it is as it should be, whether or not this pass had to write it), `blocked` (a refusal stopped it, on purpose, and nothing was written), `skipped` (there is nothing to keep, or a volume is not copied) or `failing` (something could not be read or written, or a copy keeps failing) |
+| `what`, `resource`, `target` | what is kept or watched and which one of it. `what` is `backup` (a volume or a copy; `resource` is the volume and `target` the copy's other end) or `declared` (an object a stack owns, compared with what was applied to it; `resource` is its address, `instance/PROJECT/NAME`, and a record with no `resource` is the comparison as a whole) |
+| `state` | `converged` (it is as it should be, whether or not this pass had to write it), `drifted` (it differs from what was applied and the daemon is waiting, paused or told to leave it: not a problem), `blocked` (a refusal stopped it, on purpose, and nothing was written), `skipped` (there is nothing to keep, a volume is not copied, or tink is working on the object) or `failing` (something could not be read or written, an instance did not start, or a copy keeps failing) |
 | `reason` | a fixed phrase, left out when the state is `converged`. Never error text |
 | `since` | when this state began. It is kept while the state **and** the reason stay the same, and starts again when either changes, so a pass that finds the same thing changes nothing in the document. For a failing copy it is the `failing-since` stamp on the volume, the real onset |
 | `failed-at`, `failures` | a failing copy only: when its latest attempt failed (it moves with each) and how many in a row |
@@ -396,7 +401,9 @@ was found and since when:
 A volume the helper will **not** copy (a policy of a protocol it does not read, one that does not parse, a pool it cannot list, a volume it cannot read) is a
 record with `what` `backup` and the state `skipped`, and it has a `since` like any other. A copy that has failed since its last success is one with the state
 `failing`. `tink helper status` and `Evaluate` read these, and health judges all of them ([health](#health-what-the-document-says)): a skipped volume, a failing copy and
-anything else that is `blocked` or `failing` each make the helper **degraded**.
+anything else that is `blocked` or `failing` each make the helper **degraded**. A `drifted` or `skipped` object does not: the daemon is doing what it should.
+
+An object that is as applied has no record in the list, so the list stays short: only the comparison as a whole (`declared`, `converged`) says that the daemon is comparing. The states and reasons of `declared` are in [drift.md](drift.md#what-you-see).
 
 **One rule for "since", and it survives a restart.** One clock keeps `since` for every state: the reconciler's and the volumes'. At startup the daemon reads its
 own stored document, from the key and the place it publishes to (so it needs no right it does not already hold), and seeds the clock from it. A seeded entry
@@ -412,10 +419,10 @@ set of two words and holds **no content**:
 
 | Event | When |
 |---|---|
-| `healed` | something was put back the way it was declared |
-| `restarted` | an instance was restarted for it |
+| `healed` | something was put back the way it was applied |
+| `restarted` | an instance that was stopped and is declared running was started again |
 
-Nothing in this version writes one: they belong to the reconcile loop ([above](#the-reconcile-loop)).
+The comparison of [drift.md](drift.md) writes them, with the object's address as `resource`.
 
 Only the most recent 20 are kept, oldest first. A new event is a change, so the document is written at once. The list is read back at startup with the states, so it
 survives a restart. A pass that finds nothing to do adds nothing.
@@ -439,8 +446,8 @@ stopped, which is the case that matters. That would also be true of the instance
 edit right on the helper's **own instance**, and an edit right on an instance also covers its devices. A measured lab showed that is a route to root: the
 helper could give itself a `proxy` device to the Incus unix socket and drive Incus as root through it **[lab; the authorization lab in the author's platform
 repository, `authz-lab/`]**. A volume has no devices, so an edit right on it reaches nothing else. The point of the move is that the credential the helper runs
-under need hold **no edit right on any instance**. Nothing here restricts the certificate yet (it is unrestricted, see "Not confined" above): this takes away
-the one reason a restricted one would have had to be given an instance right.
+under need hold **no edit right on its own instance**, or on any instance for the sake of the document. Nothing here restricts the certificate (it is unrestricted unless narrowed, see "Not confined" above), and a daemon that corrects holds an edit right on the instances stacks own for another reason ([above](#narrowing-the-daemons-certificate)): this takes away
+the one reason every helper would have had to be given an instance right.
 
 **A status volume that cannot be read** is not "healthy" and not "no status yet". The helper is listed all the same, and judged **degraded** with the reason
 `cannot read its status volume POOL/NAME: <why>` (or **down**, with that as an added reason, if its instance is stopped). A document left on the instance
@@ -466,7 +473,7 @@ degraded **whenever it is the last one**, even when the copy it was about is als
 takes its place in the document and clears it. The duplicate line is harmless, because a notification comes from the states and not from these lines.
 
 `--check` prints one line per helper and sets the exit status, so cron, a monitor or Home Assistant can poll it. Without `--check` it prints the
-details and exits 0 whatever it found (unless it could not look). The details list each finding that judged the helper, then the volumes skipped (with since when) and the copies failing, then `states`: what the daemon keeps,
+details and exits 0 whatever it found (unless it could not look). The details list each finding that judged the helper, the pause when the daemon is under one (`paused: until ...`; a pause is not a health problem), then the volumes skipped (with since when) and the copies failing, then `states`: what the daemon keeps,
 each with its state, its reason and since when, and `events`: what it did lately, oldest first. `--json` prints everything.
 
 ```
