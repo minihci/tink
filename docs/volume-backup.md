@@ -302,6 +302,16 @@ verify restores to a scratch volume and runs the declared check as before, and s
 
 **Swapping a restored volume in is yours to do, and the daemon should be paused for it.** `restore` makes a new volume and stops nothing. To put it in the place of the old one you stop the instance, change its device and start it; the daemon starts a stopped instance that is declared running after two minutes, and puts a changed device back. So run `tink daemon pause --for 1h` first, change the stack to name the restored volume, `plan apply`, and `tink daemon resume` ([drift.md](drift.md#pausing)).
 
+**Who owns the restored files.** A volume that a container has used holds its files under the container's shifted ids, and Incus records that on the
+volume (`volatile.idmap.last` and `.next`); a volume with no such record is shifted when a container first uses it. A restore point carries the record
+of the volume it was copied from, and a volume restored from it carries it on, so the files belong to the same users in the container as before. Run
+live on Incus 7.8 with an Incus 6.0 target (L-2026-12-24): the restored files were root's in a new container, which could write beside them.
+**A restore point made by tink v0.2.0 or older has no record** (the files are shifted and nothing says so), and a volume restored from one has its
+files shifted a second time by the first container that uses it: they then belong to nobody the container knows. Before attaching such a volume, copy
+the record from the volume it replaces (or from any volume the same container uses):
+`incus storage volume set POOL RESTORED volatile.idmap.last="$(incus storage volume get POOL ORIGINAL volatile.idmap.last)"`, and the same for
+`volatile.idmap.next`. Restore points made from then on need nothing.
+
 **The source volume does not have to exist.** Restoring from a target is for the case where it is gone, so neither command looks for
 it. If it is gone, `verify` still runs the check but cannot record the result, and says "NOT recorded".
 

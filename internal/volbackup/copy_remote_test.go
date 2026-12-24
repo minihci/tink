@@ -470,3 +470,66 @@ func TestPoolTargetsAreUnchangedByRemoteSupport(t *testing.T) {
 		t.Error("a remote target without a pool uses its default pool; an explicit pool wins")
 	}
 }
+
+// idmapRecord is what Incus writes on a volume once a container has used it: the ids its files are stored under. Incus shifts a volume that has no
+// such record when a container first uses it.
+const idmapRecord = `[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1000000000}]`
+
+// A restore point keeps the record of the ids its files are stored under. Without it the files of a volume restored from the point are shifted a second
+// time when a container uses it, and belong to nobody the container knows.
+func TestACopyKeepsTheRecordOfTheIDsTheFilesAreStoredUnder(t *testing.T) {
+	for name, target := range map[string]Target{"another server": remoteTarget(), "another pool": {Name: "nas", Pool: "nas"}} {
+		local := newFake("homelab", "default", "nas")
+		local.add("default", "lib", map[string]string{"volatile.idmap.last": idmapRecord, "volatile.idmap.next": idmapRecord, "size": "10GiB"})
+		remote := newFake("vps", "default")
+		useRemote(t, "vps", remote)
+		dst, pool := remote, "default"
+		if target.Remote == "" {
+			dst, pool = local, "nas"
+		}
+
+		res, err := Copy(local, Volume{Name: "lib"}, target, CopyOptions{Now: func() time.Time { return remoteNow }})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		rp := dst.vols[pool+"/"+res.Volume]
+		if rp == nil {
+			t.Fatalf("%s: no restore point: %v", name, dst.names(pool))
+		}
+		if rp.Config["volatile.idmap.last"] != idmapRecord || rp.Config["volatile.idmap.next"] != idmapRecord {
+			t.Errorf("%s: the restore point lost the record of the ids its files are stored under: %v", name, rp.Config)
+		}
+		if rp.Config[backupmeta.MarkerCopyOf] == "" {
+			t.Errorf("%s: the restore point lost its markers: %v", name, rp.Config)
+		}
+	}
+}
+
+// A volume restored from a target is given what the restore point holds, the record of its files' ids included, whether the target is another pool or
+// another server, and none of the copy markers.
+func TestARestoreFromATargetKeepsTheRecordOfTheIDsTheFilesAreStoredUnder(t *testing.T) {
+	local := newFake("homelab", "default")
+	remote := newFake("vps", "default")
+	useRemote(t, "vps", remote)
+	at := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	remote.add("default", "lib-bk-20261001-040000", map[string]string{
+		backupmeta.MarkerCopyOf: backupmeta.CopyOf("", "default", "lib"), backupmeta.MarkerCopiedAt: at, backupmeta.MarkerCopyTarget: "vps",
+		"volatile.idmap.last": idmapRecord, "volatile.idmap.next": idmapRecord,
+	})
+
+	if _, err := Restore(local, Volume{Name: "lib"}, RestoreOptions{From: &Target{Name: "vps", Remote: "vps"}, As: "lib-recovered"}); err != nil {
+		t.Fatal(err)
+	}
+	got := local.vols["default/lib-recovered"]
+	if got == nil {
+		t.Fatalf("not restored: %v", local.names("default"))
+	}
+	if got.Config["volatile.idmap.last"] != idmapRecord || got.Config["volatile.idmap.next"] != idmapRecord {
+		t.Errorf("the restored volume lost the record of the ids its files are stored under: %v", got.Config)
+	}
+	for k := range got.Config {
+		if strings.HasPrefix(k, "user.tink.outcome.backup.copy") {
+			t.Errorf("the restored volume must not look like a restore point, found %s", k)
+		}
+	}
+}
