@@ -4,7 +4,9 @@ tink is a convergence tool for [Incus](https://linuxcontainers.org/incus/). You 
 
 It is one binary and it keeps no state of its own: everything it knows is written on the Incus objects it made. An instance tink made is an ordinary Incus instance, and you can stop using tink at any time.
 
-**Where it stands.** tink is being built toward its first complete version, the MVP ([the design](docs/superpowers/specs/2026-12-23-mvp-design.md), [the roadmap](docs/roadmap.md)). What the commands below do today is in the table; what is designed and not built yet is on the roadmap.
+**Where it stands.** The first complete version, the MVP ([the design](docs/superpowers/specs/2026-12-23-mvp-design.md), [the roadmap](docs/roadmap.md)), is built and has been run live on a disposable Incus 7.8 server; it will be `v0.3.0`. The table below says how far each command has been run. What comes after it is on the roadmap.
+
+**What you need.** An Incus server, and `tink` run where it can reach it: on the server itself as a user who can use Incus, or from another machine with `--remote` ([docs/remote.md](docs/remote.md)). Nothing else is installed on the server: the part of tink that keeps things as you declared them runs in an Incus instance, the helper. [Building and installing](#building-and-installing) is below. **Coming from tink 0.2:** [docs/adopting.md](docs/adopting.md) is the order to move a server and its stack files, and how to bring apps that no stack owns under one.
 
 ## A first stack
 
@@ -36,6 +38,15 @@ tink plan apply status.yaml    # make it so
 tink plan status.yaml          # no changes
 ```
 
+To have it **kept** that way, install the helper once on the server, and tell it where to send a message:
+
+```
+tink helper install                                            # an Incus instance that runs tink's daemon; a build of your own needs --binary FILE
+tink helper alerts set --webhook URL --heartbeat URL           # optional: who is told when something fails
+```
+
+From then on a setting changed by hand is put back after two minutes, an instance that stops is started again, scheduled copies of volumes are made, and `tink plan` ends with what the helper did. To take the app away again, remove it from the file and apply: the instance is deleted after a question, and its volume is kept.
+
 `config:` and `devices:` are Incus's own keys, so what `incus config show` prints pastes in. There are three other ways to get a stack:
 
 - `tink run` takes a `docker run` line, creates the instance and writes `NAME.yaml`, the stack of that app, which then plans as no changes ([docs/docker-to-tink.md](docs/docker-to-tink.md#the-file-it-leaves));
@@ -55,7 +66,7 @@ tink plan status.yaml          # no changes
 | `tink compose import` | a Compose file in, a stack out, or a refusal that names the key ([docs](docs/import.md)) | unit-tested against the compose files of 17 popular projects (14 of 18 import, 4 are refused with a reason); imported stacks were applied on local servers and answered |
 | `tink secret` | secrets encrypted with age in a file you can commit ([docs](docs/secrets.md)) | live on a real stack |
 | `tink backup run` / `restore` / `verify` / `forget` | copies of storage volumes to another pool or another Incus server, and restores that prove a copy is usable ([docs](docs/volume-backup.md)) | live: pool targets and an Incus remote over a tunnel |
-| `tink helper install` / `upgrade` / `remove` / `remote` / `status` | the helper: an Incus instance that runs `tink daemon run`, so scheduled work needs nothing installed on the host ([docs](docs/helper.md)) | live: installed from the published image, made the scheduled copies on its own, restarted after being killed, upgraded between releases. A host reboot has not been tried |
+| `tink helper install` / `upgrade` / `remove` / `remote` / `status` | the helper: an Incus instance that runs `tink daemon run`, so scheduled work needs nothing installed on the host ([docs](docs/helper.md)) | live: installed from the published image, made the scheduled copies on its own, restarted after being killed, upgraded between releases; an upgrade to a binary that does not start put the old one back (Incus 7.8, L-2026-12-24). A host reboot has not been tried |
 | `tink daemon run` | what the helper runs: the backup scheduler, the job executor ([docs](docs/daemon-jobs.md)), and the comparison that puts back what was changed by hand ([docs](docs/drift.md)) | live, in the helper; drift correction live on Incus 7.8 under a narrowed certificate (L-2026-12-24). Not run live: an instance that will not start, a virtual machine |
 | `tink helper alerts set` / `show` / `clear` / `test` | a webhook that gets one message when a copy fails or something cannot be put back, and one when it is right again; a heartbeat address that is asked for while the helper runs ([docs](docs/alerts.md)) | live on Incus 7.8 (L-2026-12-24), with a local receiver |
 | `tink daemon pause --for 1h` / `resume` | the daemon puts nothing back for a while (at most 24 hours); it still reports and still copies ([docs](docs/drift.md#pausing)) | live on Incus 7.8 (L-2026-12-24) |
