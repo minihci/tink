@@ -1,0 +1,227 @@
+# The stack "home": Home Assistant, its Mosquitto broker, a MariaDB recorder, Node-RED, the Matter server and the Wyoming voice trio (Piper,
+# Whisper, openWakeWord). Imported from compose files made of the corpus pages (corpus/home-assistant, mosquitto, mariadb, node-red,
+# matterjs-server, piper, whisper, openwakeword) with `tink import`; the lines marked "server:" were written by hand (blog.yaml says
+# what the network lines are for). The pages of Home Assistant and the Matter server ask for host networking, which the importer refuses
+# (docs/docker-to-tink.md); the stack leaves the key out, so those apps run on the stack's bridge and discovery by multicast is not measured
+# (README.md). Piper and Whisper write the image's entrypoint out, because a command after the image replaces it (the importer does this
+# from the compose file's `entrypoint:` and `command:`). Only Home Assistant and Node-RED have a host port; the rest are reached by name
+# on the bridge.
+kind: stack
+name: home
+project: corpus-home                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-home
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: home-acl
+description: "nothing outside the bridge reaches the home stack's apps; they may call out (Whisper downloads its model on first start, and Home Assistant calls out)"
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: home0
+description: the home stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: home-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: allow
+---
+kind: storage-volume
+name: ha-config
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: mosquitto-config
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: homeassistant
+image: ghcr.io/home-assistant/home-assistant:stable
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.TZ: Etc/UTC
+  security.privileged: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8123", listen: "tcp:127.0.0.1:8123"}   # server: the loopback address only
+  volume0:
+    type: disk
+    path: /config
+    pool: default
+    source: ha-config
+---
+kind: instance
+name: mosquitto
+image: eclipse-mosquitto
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  volume0:
+    type: disk
+    path: /mosquitto/config
+    pool: default
+    source: mosquitto-config
+---
+kind: storage-volume
+name: mariadb-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: matter-data
+pool: default
+config:
+  initial.gid: "1000"
+  initial.uid: "1000"
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: node-red-data
+pool: default
+config:
+  initial.gid: "1000"
+  initial.uid: "1000"
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: piper-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: whisper-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+# environment MARIADB_PASSWORD looks like a secret and is written as it is: add it with `tink secret set` and write ${secret:NAME} instead
+# environment MARIADB_ROOT_PASSWORD looks like a secret and is written as it is: add it with `tink secret set` and write ${secret:NAME} instead
+kind: instance
+name: mariadb
+image: mariadb:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.MARIADB_DATABASE: homeassistant
+  environment.MARIADB_PASSWORD: corpus-database-password
+  environment.MARIADB_ROOT_PASSWORD: corpus-root-password
+  environment.MARIADB_USER: homeassistant
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  volume0:
+    type: disk
+    path: /var/lib/mysql
+    pool: default
+    source: mariadb-data
+---
+kind: instance
+name: node-red
+image: nodered/node-red:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  oci.gid: "1000"
+  oci.uid: "1000"
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:1880", listen: "tcp:127.0.0.1:1880"}   # server: the loopback address only
+  volume0:
+    type: disk
+    path: /data
+    pool: default
+    source: node-red-data
+---
+kind: instance
+name: piper
+image: rhasspy/wyoming-piper
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  oci.entrypoint: bash docker_run.sh --voice en_US-lessac-medium
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  volume0:
+    type: disk
+    path: /data
+    pool: default
+    source: piper-data
+---
+kind: instance
+name: whisper
+image: rhasspy/wyoming-whisper
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  oci.entrypoint: bash docker_run.sh --model tiny-int8 --language en
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  volume0:
+    type: disk
+    path: /data
+    pool: default
+    source: whisper-data
+---
+kind: instance
+name: openwakeword
+image: rhasspy/wyoming-openwakeword
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+---
+kind: instance
+name: matter-server
+image: ghcr.io/matter-js/matterjs-server:stable
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  oci.gid: "1000"
+  oci.uid: "1000"
+devices:
+  eth0: {type: nic, name: eth0, network: home0}   # server
+  volume0:
+    type: disk
+    path: /data
+    pool: default
+    source: matter-data
+---
+kind: file                                # server: the page says the config directory must hold a file before the broker serves anyone but localhost
+name: mosquitto-conf
+instance: mosquitto
+path: /mosquitto/config/mosquitto.conf
+source_path: files/mosquitto.conf
+restart: true

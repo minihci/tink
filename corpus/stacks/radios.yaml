@@ -1,0 +1,132 @@
+# The stack "radios": the three apps that need a radio on the host, declared and planned, never applied (README.md): Zigbee2MQTT, Z-Wave
+# JS UI and the OpenThread border router. Zigbee2MQTT and Z-Wave JS UI are what `tink import` writes for compose files made of
+# the corpus pages; the border router's page has only a `docker run` line, so its instance is written by hand from it. The lines marked
+# "server:" were written by hand (blog.yaml says what the network lines are for).
+#
+# What each page asks for that this stack does not say:
+#   - Z-Wave JS UI: `stop_signal: SIGINT` and `tty: true` are refused by the importer and left out.
+#   - the border router: `--network=host` and `--cap-add=NET_ADMIN`. Neither has a translation here (docs/docker-to-tink.md), and its page
+#     also asks for IP forwarding to be switched on in the host first (a `setup-host` script), which no stack says.
+#   - Zigbee2MQTT: its MQTT broker (`mqtt://...`) is the `home` stack's, in another project and on another bridge, which this stack
+#     cannot reach. An app that talks to a broker goes in the broker's stack.
+# The device paths are the pages' own examples; a stack for a real radio names the real path.
+kind: stack
+name: radios
+project: corpus-radios                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-radios
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: radios-acl
+description: "the radios stack is planned and never applied"
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: radios0
+description: the radios stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: radios-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume
+name: zigbee2mqtt-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: zwave-config
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: otbr-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: zigbee2mqtt
+image: ghcr.io/koenkk/zigbee2mqtt
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.TZ: Etc/UTC
+devices:
+  eth0: {type: nic, name: eth0, network: radios0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8080", listen: "tcp:127.0.0.1:8084"}   # server: the loopback address only
+  device0:
+    type: unix-char
+    path: /dev/ttyACM0
+    source: /dev/serial/by-id/usb-Texas_Instruments_TI_CC2531_USB_CDC___0X00124B0018ED3DDF-if00
+  volume0:
+    type: disk
+    path: /app/data
+    pool: default
+    source: zigbee2mqtt-data
+  volume1:
+    type: disk
+    path: /run/udev
+    readonly: "true"
+    source: /run/udev
+---
+kind: instance
+name: zwave-js-ui
+image: zwavejs/zwave-js-ui:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.SESSION_SECRET: corpus-session-secret   # server: a throwaway fixture's value (import warns that it looks like a secret)
+devices:
+  eth0: {type: nic, name: eth0, network: radios0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8091", listen: "tcp:127.0.0.1:8091"}   # server: the loopback address only
+  device0:
+    type: unix-char
+    path: /dev/zwave
+    source: /dev/serial/by-id/insert_stick_reference_here
+  volume0:
+    type: disk
+    path: /usr/src/app/store
+    pool: default
+    source: zwave-config
+---
+kind: instance
+name: otbr
+image: openthread/border-router
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.OT_RCP_DEVICE: spinel+hdlc+uart:///dev/ttyACM0?uart-baudrate=1000000
+  environment.OT_INFRA_IF: eth0           # server: the instance's NIC (the page's wlan0 is the host's Wi-Fi)
+  environment.OT_THREAD_IF: wpan0
+  environment.OT_LOG_LEVEL: "7"
+devices:
+  eth0: {type: nic, name: eth0, network: radios0}   # server
+  device0:
+    type: unix-char
+    path: /dev/ttyACM0
+    source: /dev/ttyACM0
+  tun:
+    type: unix-char
+    path: /dev/net/tun
+    source: /dev/net/tun
+  volume0:
+    type: disk
+    path: /data
+    pool: default
+    source: otbr-data

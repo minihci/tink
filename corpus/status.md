@@ -32,14 +32,14 @@ disagree about the same page (#205). The 18 compose files `tink import` was surv
 | Stopped by a registry with no remote | n8n (`docker.n8n.io`), Forgejo (`codeberg.org`): the error says how to add one |
 | Cannot work | Portainer: needs the Docker socket, and Incus has no Docker |
 
-That is 14 of 21 answering today. **None is wired**: no name, proxy route, sign-on or backup was checked. That is the next
-measuring stick, and it is Phase 3's work.
+That is 14 of 21 answering today, each on its published port. A backup was not checked. A name, a proxy route and sign-on in front of an
+app are not something this version of tink does (see [the roadmap](../docs/roadmap.md)).
 
 ## Shapes
 
 | Shape | Apps | tink today | Evidence |
 |---|---|---|---|
-| `web-ui` | 20 | port reachable: yes. A name, proxy route and sign-on: `tink join` prints them, only DNS is applied | live (port); docs (join) |
+| `web-ui` | 20 | port reachable: yes. A name, a proxy route and sign-on in front of it: not in this version | live (port) |
 | `tcp-port` | 19 | handled | live, 12 apps |
 | `host-dir` | 16 | handled; a directory the app must write to needs `:shift` | live (read-only use); docs (`:shift`) |
 | `env-config` | 12 | handled | live |
@@ -101,8 +101,8 @@ measuring stick, and it is Phase 3's work.
 
 Of 32 shapes, most are handled or partly handled, and the ones that are not are mostly small (`cap-add`, `healthcheck`,
 `stop-timeout`). Getting an
-app to *run* is mostly there. What the corpus shows is missing is at the two ends: getting a compose file in, and
-everything after the app is running (name, proxy route, sign-on, backup).
+app to *run* is mostly there. What the corpus showed as missing on that day was at the two ends: getting a compose file in, and
+everything after the app is running (backup; and a name, a proxy route and sign-on, which this version leaves to the person).
 
 ## Added 2026-10-23: the Home Assistant companions
 
@@ -138,7 +138,7 @@ the shell or defaults 3. `tink run` takes the same pages' flags except `--networ
    `$HOME` literally, so the bind mount becomes a named volume that "is not declared". The importer reads variables only from a `.env` beside the file, by
    design, so `${HOME}` is refused as unset. Three of the seven examples hit one or the other.
 4. **Frigate's page contradicts its own port.** The ports table calls 8971 "Authenticated UI and API access without TLS"; the port speaks TLS with a
-   self-signed certificate. A proxy in front needs an HTTPS upstream (`https-upstream` in `platform.md`).
+   self-signed certificate. A proxy in front needs an HTTPS upstream.
 5. **#176 is not an edge case here.** Two of seven (Node-RED and the Matter.js server) fail on a fresh volume for the same reason Grafana did, and a third
    page (Frigate) says its services run as an unprivileged user. Both start once `--user` is given; neither tells the person.
 6. **`read_only` and `security_opt` are in no subset.** Neither is a `tink run` flag nor an importer key. Whether Incus has an equivalent for either was not checked.

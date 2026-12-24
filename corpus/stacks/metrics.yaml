@@ -1,0 +1,56 @@
+# The stack "metrics": Grafana. Imported from the project's compose file with `tink import`; the lines marked "server:" were
+# written by hand (blog.yaml says what each is for).
+kind: stack
+name: metrics
+project: corpus-metrics                   # server: a project of its own
+---
+kind: project                             # server
+name: corpus-metrics
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: metrics-acl
+description: nothing reaches the metrics stack's app over the bridge, and it calls nobody
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: metrics0
+description: the metrics stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: metrics-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume
+name: grafana-storage
+pool: default
+config:                                   # server: Grafana runs as uid 472 and a new volume is root's; without this it exits at once
+  initial.uid: "472"
+  initial.gid: "0"
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: grafana
+image: grafana/grafana-enterprise
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: metrics0}       # server
+  proxy0:
+    type: proxy
+    connect: tcp:127.0.0.1:3000
+    listen: tcp:127.0.0.1:3000            # server: the loopback address only
+  volume0:
+    type: disk
+    path: /var/lib/grafana
+    pool: default
+    source: grafana-storage

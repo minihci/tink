@@ -1,0 +1,56 @@
+# The stack "esphome": the ESPHome device-builder dashboard. Imported with `tink import` from a compose file made of the corpus
+# page (corpus/esphome); the lines marked "server:" were written by hand (blog.yaml says what the network lines are for). The page asks
+# for host networking, which the importer refuses (docs/docker-to-tink.md): ESPHome says `--net=host` lets the dashboard use mDNS to
+# discover devices. The stack leaves it out, as the page's own bridge variant (`-p 6052:6052`) does, so the dashboard runs on its stack's
+# bridge and discovery is not measured (README.md).
+kind: stack
+name: esphome
+project: corpus-esphome                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-esphome
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: esphome-acl
+description: "nothing outside the bridge reaches the dashboard; it may call out (it fetches build tools to compile a device's firmware)"
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: esphome0
+description: the esphome stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: esphome-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: allow
+---
+kind: storage-volume
+name: esphome-config
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: esphome
+image: ghcr.io/esphome/esphome
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.ESPHOME_PASSWORD: corpus-esphome-password   # server: a throwaway fixture's value (import warns that it looks like a secret)
+  environment.ESPHOME_USERNAME: admin
+  security.privileged: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: esphome0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:6052", listen: "tcp:127.0.0.1:6052"}   # server: the loopback address only
+  volume0:
+    type: disk
+    path: /config
+    pool: default
+    source: esphome-config

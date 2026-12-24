@@ -1,0 +1,67 @@
+# The stack "vault": Vaultwarden, and the one stack here with a real backup policy. Imported from the project's compose file with
+# `tink import`; the lines marked "server:" were written by hand (blog.yaml says what the network lines are for).
+kind: stack
+name: vault
+project: corpus-vault                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-vault
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: vault-acl
+description: nothing reaches the vault stack's app over the bridge, and it calls nobody
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: vault0
+description: the vault stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: vault-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: backup-target                       # server: where copies go: a second storage pool on the same server, called vm (README.md)
+name: vmpool
+location: same-host
+engine: incus
+pool: vm
+---
+kind: storage-volume
+name: vaultwarden-vw-data
+pool: default
+backup:                                   # server: the backup answer the importer left open. A copy to another pool on this server is not off-site; plan says so
+  snapshots: {schedule: "0 3 * * *", retain: 14d}
+  copies:
+    - {target: vmpool, schedule: "0 4 * * *", retain: 30d}
+  verify:
+    every: weekly
+    check:
+      image: docker-oci:library/alpine:3
+      command: [sh, -c, "test -s /data/db.sqlite3"]
+---
+kind: instance
+name: vaultwarden
+image: vaultwarden/server:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.DOMAIN: http://127.0.0.1:8000              # server: the address the app is told it has (the compose file said https://vw.domain.tld)
+devices:
+  eth0: {type: nic, name: eth0, network: vault0}         # server
+  proxy0:
+    type: proxy
+    connect: tcp:127.0.0.1:80
+    listen: tcp:127.0.0.1:8000            # as the compose file says: the loopback address only
+  volume0:
+    type: disk
+    path: /data/
+    pool: default
+    source: vaultwarden-vw-data

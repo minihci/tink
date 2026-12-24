@@ -1,0 +1,93 @@
+# The stack "media": Sonarr and qBittorrent. They are two projects' compose files; the stack shares one volume for /downloads between
+# them, which is why they are one stack and one Incus project (a volume cannot cross projects). The compose files' host paths
+# (/path/to/...) are placeholders; they become managed volumes. Imported from the projects' compose files with `tink import`;
+# the lines marked "server:" were written by hand.
+kind: stack
+name: media
+project: corpus-media                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-media
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: media-acl
+description: "the media stack's apps talk to each other and to nobody else (nothing in the fixture calls out)"
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: media0
+description: "the media stack's apps talk to each other and to nobody else (nothing in the fixture calls out)"
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: media-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume                      # server: a placeholder path became a volume
+name: sonarr-config
+pool: default
+backup:
+  none: "a throwaway fixture"
+---
+kind: storage-volume                      # server
+name: sonarr-tv
+pool: default
+backup:
+  none: "a throwaway fixture"
+---
+kind: storage-volume                      # server: shared by both apps
+name: downloads
+pool: default
+backup:
+  none: "a throwaway fixture"
+---
+kind: storage-volume                      # server
+name: qbittorrent-config
+pool: default
+backup:
+  none: "a throwaway fixture"
+---
+kind: instance
+name: sonarr
+image: lscr.io/linuxserver/sonarr:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.PGID: "1000"
+  environment.PUID: "1000"
+  environment.TZ: Etc/UTC
+devices:
+  eth0: {type: nic, name: eth0, network: media0}         # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8989", listen: "tcp:127.0.0.1:8989"}   # server: the loopback address only
+  volume0: {type: disk, path: /config, pool: default, source: sonarr-config}
+  volume1: {type: disk, path: /tv, pool: default, source: sonarr-tv}
+  volume2: {type: disk, path: /downloads, pool: default, source: downloads}
+---
+kind: instance
+name: qbittorrent
+image: lscr.io/linuxserver/qbittorrent:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.PGID: "1000"
+  environment.PUID: "1000"
+  environment.TORRENTING_PORT: "6881"
+  environment.TZ: Etc/UTC
+  environment.WEBUI_PORT: "8080"
+devices:
+  eth0: {type: nic, name: eth0, network: media0}         # server
+  # server: the web UI's host port is 8082 (the compose file says 8080, which the blog stack has); every port on the loopback address only
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8080", listen: "tcp:127.0.0.1:8082"}
+  proxy1: {type: proxy, connect: "tcp:127.0.0.1:6881", listen: "tcp:127.0.0.1:6881"}
+  proxy2: {type: proxy, connect: "udp:127.0.0.1:6881", listen: "udp:127.0.0.1:6881"}
+  volume0: {type: disk, path: /config, pool: default, source: qbittorrent-config}
+  volume1: {type: disk, path: /downloads, pool: default, source: downloads}
