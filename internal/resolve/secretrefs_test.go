@@ -216,7 +216,7 @@ func TestValidateSecretRefsIsAnAllowlist(t *testing.T) {
 	}
 }
 
-func TestLoadFileRejectsAReferenceInFileContentFromSourcePath(t *testing.T) {
+func TestLoadFileRejectsAReferenceInFileContentFromFrom(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := dir + "/" + name

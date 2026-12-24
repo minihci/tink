@@ -172,10 +172,10 @@ func NewPlanOptions(offline bool) PlanOptions {
 }
 
 func (r Resource) onImageChangePolicy() string {
-	if r.OnImageChange == "" {
-		return OnImageChangeReport
+	if r.Update == "" {
+		return UpdateReport
 	}
-	return r.OnImageChange
+	return r.Update
 }
 
 // planInstance reports config/device drift and image drift, and decides what
@@ -217,7 +217,7 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 	chk := env.checkInstance(server, current, r)
 
 	var pre preflight
-	if r.onImageChangePolicy() == OnImageChangeRebuild && len(chk.Drift) > 0 && len(chk.Unverified) == 0 {
+	if r.onImageChangePolicy() == UpdateRebuild && len(chk.Drift) > 0 && len(chk.Unverified) == 0 {
 		pre = rebuildPreflight(server, current, r, env)
 	}
 	p := observed(decideInstance(r, changes, chk, pre, missingProfileBlockers(current, r)...), current.Config)
@@ -279,13 +279,13 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 	// Drift is the first thing a plan prints about an instance after its changes, and the printer takes it out of the findings by its reason, so where it
 	// is raised among them does not matter. Under on_image_change: ignore it is reported once, as a warning that says it is ignored, and not as drift.
 	switch r.onImageChangePolicy() {
-	case OnImageChangeIgnore:
+	case UpdateIgnore:
 		for _, d := range chk.Drift {
 			p.Findings = append(p.Findings, finding.Warnf(reasonImageDriftIgnored, "", "%s -- ignored (on_image_change: ignore)", d))
 		}
 		unverified()
 
-	case OnImageChangeRebuild:
+	case UpdateRebuild:
 		drift()
 		switch {
 		case len(chk.Unverified) > 0:

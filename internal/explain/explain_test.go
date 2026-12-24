@@ -106,7 +106,7 @@ func TestNothingChanged(t *testing.T) {
 }
 
 func TestSnake(t *testing.T) {
-	for in, want := range map[string]string{"Config": "config", "OnImageChange": "on_image_change", "VM": "vm", "DependsOn": "depends_on", "SecretKeys": "secret_keys"} {
+	for in, want := range map[string]string{"Config": "config", "VM": "vm", "DependsOn": "depends_on", "SecretKeys": "secret_keys"} {
 		if got := snake(in); got != want {
 			t.Errorf("snake(%q) = %q, want %q", in, got, want)
 		}

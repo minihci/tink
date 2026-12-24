@@ -269,7 +269,7 @@ func (r *Recorder) Render(stack string) string {
 	return b.String()
 }
 
-// snake turns a Go field name into the key a stack file writes it as: OnImageChange is on_image_change, VM is vm.
+// snake turns a Go field name into the key a stack file writes it as: DependsOn is depends_on, VM is vm.
 func snake(name string) string {
 	var b strings.Builder
 	for i, r := range name {

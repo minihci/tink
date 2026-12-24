@@ -10,13 +10,13 @@ import (
 func TestAgentRetry_UnsetTimeoutUsesPackageDefault(t *testing.T) {
 	attempts, delay := agentRetry(Resource{})
 	if attempts != incusapi.DefaultAgentRetryAttempts || delay != incusapi.DefaultAgentRetryDelay {
-		t.Errorf("agentRetry(zero AgentTimeout) = (%d, %v), want (%d, %v)",
+		t.Errorf("agentRetry(zero Wait) = (%d, %v), want (%d, %v)",
 			attempts, delay, incusapi.DefaultAgentRetryAttempts, incusapi.DefaultAgentRetryDelay)
 	}
 }
 
 func TestAgentRetry_ConvertsTimeoutToAttemptsAtDefaultCadence(t *testing.T) {
-	attempts, delay := agentRetry(Resource{AgentTimeout: 45 * time.Second})
+	attempts, delay := agentRetry(Resource{Wait: 45 * time.Second})
 	if delay != incusapi.DefaultAgentRetryDelay {
 		t.Errorf("agentRetry() delay = %v, want the default cadence %v unchanged", delay, incusapi.DefaultAgentRetryDelay)
 	}
@@ -26,7 +26,7 @@ func TestAgentRetry_ConvertsTimeoutToAttemptsAtDefaultCadence(t *testing.T) {
 }
 
 func TestAgentRetry_RoundsUpPartialAttempt(t *testing.T) {
-	attempts, _ := agentRetry(Resource{AgentTimeout: 1500 * time.Millisecond})
+	attempts, _ := agentRetry(Resource{Wait: 1500 * time.Millisecond})
 	if attempts != 2 {
 		t.Errorf("agentRetry(1.5s) attempts = %d, want 2 (rounded up)", attempts)
 	}

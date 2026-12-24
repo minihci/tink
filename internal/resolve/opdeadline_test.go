@@ -297,7 +297,7 @@ func TestRebuildOpsReturnAtTheDeadlineWhenTheServerNeverFinishes(t *testing.T) {
 		do   func(o incusRebuildOps) error
 	}{
 		{"stop", func(o incusRebuildOps) error { return o.Stop("ha") }},
-		{"snapshot", func(o incusRebuildOps) error { _, err := o.SnapshotVolumes("ha", "snap"); return err }},
+		{"snapshot", func(o incusRebuildOps) error { _, err := o.Snapshot("ha", "snap"); return err }},
 		{"rebuild", func(o incusRebuildOps) error { return o.Rebuild("ha", "abc") }},
 		{"start", func(o incusRebuildOps) error { return o.Start("ha") }},
 	} {

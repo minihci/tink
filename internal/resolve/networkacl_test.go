@@ -188,7 +188,7 @@ func TestLoadFile_NetworkACLRejectedForms(t *testing.T) {
 		{"unknown rule field", "kind: network-acl\nname: a\ningress:\n  - {action: allow, port: 80}\n", "not found in type"},
 		{"unknown resource field", "kind: network-acl\nname: a\nrules: []\n", "not found in type"},
 		{"type is not a field", "kind: network-acl\nname: a\ntype: bridge\n", "not found in type"},
-		{"allow_disruption is the network's", "kind: network-acl\nname: a\nallow_disruption: true\n", `does not use field "AllowDisruption"`},
+		{"allow_disruption is the network's", "kind: network-acl\nname: a\nallow_disruption: true\n", `does not use field "Disruptive"`},
 		{"pool is not an ACL field", "kind: network-acl\nname: a\npool: default\n", `does not use field "Pool"`},
 		{"ingress on another kind", "kind: network\nname: svc\ningress:\n  - {action: allow}\n", `does not use field "Ingress"`},
 		{"egress on a profile", "kind: profile\nname: p\negress:\n  - {action: allow}\n", `does not use field "Egress"`},
@@ -716,7 +716,7 @@ func TestPlanNetwork_AnACLKeyDoesNotLetADisruptiveKeyThrough(t *testing.T) {
 		t.Errorf("a blocked plan shows everything it would change, got %v", p.Changes)
 	}
 	// With the consent the resource gives, the warning is about the instances, and the update goes through.
-	r.AllowDisruption = true
+	r.Disruptive = true
 	if p, _ = planNetwork(&netServer{live: live}, r, ""); p.Action != ActionUpdate || len(p.Warnings()) != 1 {
 		t.Errorf("with allow_disruption: action %v warnings %v", p.Action, details(p.Warnings()))
 	}

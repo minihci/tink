@@ -193,8 +193,8 @@ func TestSeed_LoaderRules(t *testing.T) {
 	})
 	t.Run("a check_output.equals that names a seed file is refused", func(t *testing.T) {
 		file := Resource{Kind: KindFile, Name: "policy", Instance: "hs", Content: "{}", Seed: true}
-		exec := Resource{Kind: KindExec, Name: "set", Instance: "hs", CheckOutput: &OutputCheck{Command: []string{"get"}, Equals: "policy"}}
-		err := validateCheckOutputs([]Resource{file, exec})
+		exec := Resource{Kind: KindExec, Name: "set", Instance: "hs", Expect: &Expectation{Command: []string{"get"}, Equals: "policy"}}
+		err := validateExpects([]Resource{file, exec})
 		if err == nil || !strings.Contains(err.Error(), "seed: true") {
 			t.Fatalf("err = %v", err)
 		}

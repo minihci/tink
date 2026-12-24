@@ -31,7 +31,7 @@ func (f *fakeOps) PullImage(context.Context, string) (string, error) {
 }
 func (f *fakeOps) Stop(string) error  { return f.rec("stop") }
 func (f *fakeOps) Start(string) error { return f.rec("start") }
-func (f *fakeOps) SnapshotVolumes(string, string) ([]string, error) {
+func (f *fakeOps) Snapshot(string, string) ([]string, error) {
 	return []string{"default/ha-config"}, f.rec("snapshot-volumes")
 }
 func (f *fakeOps) Rebuild(string, string) error { return f.rec("rebuild") }
@@ -40,7 +40,7 @@ func (f *fakeOps) ApplyConfig(Resource) error   { return f.rec("config") }
 func (f *fakeOps) seq() string { return strings.Join(f.calls, " > ") }
 
 func rebuildResource(snapshot bool) Resource {
-	return Resource{Kind: KindInstance, Name: "ha", Image: "ghcr:x/y@sha256:aa", OnImageChange: OnImageChangeRebuild, SnapshotVolumes: snapshot}
+	return Resource{Kind: KindInstance, Name: "ha", Image: "ghcr:x/y@sha256:aa", Update: UpdateRebuild, Snapshot: snapshot}
 }
 
 var fixedNow = func() time.Time { return time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC) }
@@ -117,7 +117,7 @@ func TestHasDataVolume(t *testing.T) {
 	}
 }
 
-func TestSnapshotVolumesName(t *testing.T) {
+func TestSnapshotName(t *testing.T) {
 	var got string
 	ops := &namingOps{fakeOps: fakeOps{running: true}, name: &got}
 	if err := runRebuild(context.Background(), ops, rebuildResource(true), fixedNow, func(string, ...any) {}); err != nil {
@@ -133,7 +133,7 @@ type namingOps struct {
 	name *string
 }
 
-func (n *namingOps) SnapshotVolumes(_, snapshot string) ([]string, error) {
+func (n *namingOps) Snapshot(_, snapshot string) ([]string, error) {
 	*n.name = snapshot
 	return []string{"default/ha-config"}, nil
 }

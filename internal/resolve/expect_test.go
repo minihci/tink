@@ -44,8 +44,8 @@ func fixedRun(code int, out string, err error) func([]string) (int, string, erro
 	return func([]string) (int, string, error) { return code, out, err }
 }
 
-func TestOutputCheckConverged(t *testing.T) {
-	c := &OutputCheck{Command: []string{"get"}, Equals: "policy", Expected: "{\n}\n"}
+func TestExpectationConverged(t *testing.T) {
+	c := &Expectation{Command: []string{"get"}, Equals: "policy", Expected: "{\n}\n"}
 	cases := map[string]struct {
 		run       func([]string) (int, string, error)
 		converged bool
@@ -57,7 +57,7 @@ func TestOutputCheckConverged(t *testing.T) {
 		"differs":             {fixedRun(0, "{}", nil), false, "differs from file/policy", ""},
 		"check failed":        {fixedRun(1, "acl policy not found", nil), false, "exited 1", ""},
 		"could not run":       {fixedRun(0, "", errors.New("instance gone")), false, "", "instance gone"},
-		"too much to compare": {fixedRun(0, strings.Repeat("x", maxCheckOutput+1), nil), false, "", "too much to compare"},
+		"too much to compare": {fixedRun(0, strings.Repeat("x", maxExpect+1), nil), false, "", "too much to compare"},
 		"a failed check's output is not compared": {fixedRun(2, "{\n}\n", nil), false, "exited 2", ""},
 	}
 	for name, tc := range cases {
@@ -100,7 +100,7 @@ check_output:
   equals: policy
 `
 
-func TestLoadFile_ParsesExecCheckOutput(t *testing.T) {
+func TestLoadFile_ParsesExecExpect(t *testing.T) {
 	rs, err := loadStack(t, policyStack)
 	if err != nil {
 		t.Fatal(err)
@@ -111,11 +111,11 @@ func TestLoadFile_ParsesExecCheckOutput(t *testing.T) {
 			e = r
 		}
 	}
-	if e.CheckOutput == nil || e.CheckOutput.Equals != "policy" || strings.Join(e.CheckOutput.Command, " ") != "headscale policy get" {
-		t.Fatalf("CheckOutput = %+v", e.CheckOutput)
+	if e.Expect == nil || e.Expect.Equals != "policy" || strings.Join(e.Expect.Command, " ") != "headscale policy get" {
+		t.Fatalf("Expect = %+v", e.Expect)
 	}
-	if e.CheckOutput.Expected != "" {
-		t.Errorf("Expected comes from the graph builder, not the YAML: %q", e.CheckOutput.Expected)
+	if e.Expect.Expected != "" {
+		t.Errorf("Expected comes from the graph builder, not the YAML: %q", e.Expect.Expected)
 	}
 }
 
@@ -149,19 +149,19 @@ func TestLoadFile_ExecNeedsExactlyOneGuard(t *testing.T) {
 	}
 }
 
-func TestValidate_CheckOutputBelongsToExecOnly(t *testing.T) {
-	r := Resource{Kind: KindFile, Name: "f", Instance: "i", CheckOutput: &OutputCheck{Command: []string{"x"}, Equals: "y"}}
+func TestValidate_ExpectBelongsToExecOnly(t *testing.T) {
+	r := Resource{Kind: KindFile, Name: "f", Instance: "i", Expect: &Expectation{Command: []string{"x"}, Equals: "y"}}
 	if err := Validate(r); err == nil {
 		t.Error("check_output on a file resource must be rejected")
 	}
 }
 
-func TestValidateCheckOutputs(t *testing.T) {
+func TestValidateExpects(t *testing.T) {
 	file := Resource{Kind: KindFile, Name: "policy", Instance: "hs", Content: "{}"}
 	exec := func(equals string) Resource {
-		return Resource{Kind: KindExec, Name: "set", Instance: "hs", CheckOutput: &OutputCheck{Command: []string{"get"}, Equals: equals}}
+		return Resource{Kind: KindExec, Name: "set", Instance: "hs", Expect: &Expectation{Command: []string{"get"}, Equals: equals}}
 	}
-	if err := validateCheckOutputs([]Resource{file, exec("policy")}); err != nil {
+	if err := validateExpects([]Resource{file, exec("policy")}); err != nil {
 		t.Errorf("valid case: %v", err)
 	}
 	for name, c := range map[string]struct {
@@ -175,7 +175,7 @@ func TestValidateCheckOutputs(t *testing.T) {
 		"no content":        {[]Resource{{Kind: KindFile, Name: "policy", Instance: "hs"}, exec("policy")}, "no declared content"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := validateCheckOutputs(c.rs)
+			err := validateExpects(c.rs)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want one containing %q", err, c.want)
 			}
@@ -183,17 +183,17 @@ func TestValidateCheckOutputs(t *testing.T) {
 	}
 }
 
-func TestLevels_AnExecWithCheckOutputWaitsForItsFileAndCompareswithItsContent(t *testing.T) {
+func TestLevels_AnExecWithExpectWaitsForItsFileAndCompareswithItsContent(t *testing.T) {
 	rs, err := loadStack(t, policyStack)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// declared the other way round on purpose: the edge, not the order in the file, must put the file first
 	rs[0], rs[1] = rs[1], rs[0]
-	var original *OutputCheck
+	var original *Expectation
 	for _, r := range rs {
 		if r.Kind == KindExec {
-			original = r.CheckOutput
+			original = r.Expect
 		}
 	}
 	levels, err := Levels(rs)
@@ -213,13 +213,13 @@ func TestLevels_AnExecWithCheckOutputWaitsForItsFileAndCompareswithItsContent(t 
 	if pos["policy"] >= pos["set"] {
 		t.Errorf("the file must be placed before the exec runs: levels %v", pos)
 	}
-	if exec.CheckOutput == nil || exec.CheckOutput.Expected != "{}" {
-		t.Errorf("Expected = %+v, want the file's content", exec.CheckOutput)
+	if exec.Expect == nil || exec.Expect.Expected != "{}" {
+		t.Errorf("Expected = %+v, want the file's content", exec.Expect)
 	}
 	// Levels updates the caller's resources in place (as it does for project inheritance), so the resource now holds a resolved copy; the
-	// OutputCheck it held before must not have been written through.
+	// Expectation it held before must not have been written through.
 	if original.Expected != "" {
-		t.Error("the original OutputCheck must not be written through")
+		t.Error("the original Expectation must not be written through")
 	}
 }
 
@@ -275,11 +275,11 @@ func (s *execFake) ExecInstance(_ string, req api.InstanceExecPost, args *incus.
 
 func policyExec() Resource {
 	return Resource{Kind: KindExec, Name: "set", Instance: "hs",
-		Command:     []string{"headscale", "policy", "set"},
-		CheckOutput: &OutputCheck{Command: []string{"headscale", "policy", "get"}, Equals: "policy", Expected: "{ \"grants\": [] }"}}
+		Command: []string{"headscale", "policy", "set"},
+		Expect:  &Expectation{Command: []string{"headscale", "policy", "get"}, Equals: "policy", Expected: "{ \"grants\": [] }"}}
 }
 
-func TestPlanExec_CheckOutput(t *testing.T) {
+func TestPlanExec_Expect(t *testing.T) {
 	r := policyExec()
 	for name, c := range map[string]struct {
 		s       *execFake
@@ -309,7 +309,7 @@ func TestPlanExec_CheckOutput(t *testing.T) {
 	}
 }
 
-func TestRunExec_CheckOutput(t *testing.T) {
+func TestRunExec_Expect(t *testing.T) {
 	r := policyExec()
 
 	// not converged: runs the command, then the re-check passes

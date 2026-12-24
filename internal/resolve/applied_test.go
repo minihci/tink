@@ -176,7 +176,7 @@ func TestTheRecordIsWrittenInTheSameWriteAsEveryUpdate(t *testing.T) {
 			f.leftBy(before, nil, nil, nil)
 			now := declare(kind, map[string]string{"user.note": "new"}, nil, nil)
 			if kind == KindNetwork {
-				now.AllowDisruption = true
+				now.Disruptive = true
 			}
 			out, err := applyOne(f, now, ownOpts("lab"), quiet)
 			if err != nil || out != outChanged {
@@ -253,7 +253,7 @@ func TestARecordIsNotWrittenOverObjectsThatAreNotThisStacks(t *testing.T) {
 					r.Config = map[string]string{"user.note": "changed"}
 				}
 				if kind == KindNetwork {
-					r.AllowDisruption = true
+					r.Disruptive = true
 				}
 				if _, err := applyOne(f, r, ownOpts("lab"), quiet); err != nil {
 					t.Fatal(err)
@@ -277,7 +277,7 @@ func TestARemovedKeyOrDeviceIsPlannedAndAppliedAndWhatWasAddedByHandStays(t *tes
 			f.leftBy(before, map[string]string{"user.hand": "3"}, map[string]map[string]string{"hand": {"type": "usb"}}, nil)
 			now := declare(kind, map[string]string{"user.keep": "1"}, map[string]map[string]string{"keep": nic}, nil)
 			if kind == KindNetwork {
-				now.AllowDisruption = true
+				now.Disruptive = true
 			}
 
 			opts := ownOpts("lab").WithExtras()
@@ -399,7 +399,7 @@ func TestARecordIsIgnoredOnAnObjectWhoseResourceStampDoesNotMatch(t *testing.T) 
 				}
 				now := declare(kind, map[string]string{"user.keep": "1"}, nil, nil)
 				if kind == KindNetwork {
-					now.AllowDisruption = true
+					now.Disruptive = true
 				}
 				p, err := planOne(f, now, ownOpts("lab"))
 				if err != nil {
@@ -637,7 +637,7 @@ func TestPlanSaysTheRecordIsMissingOrChangedInGroupedLinesAndNeverItsValue(t *te
 }
 
 // A bridge that instances use is not changed by removing what the stack applied to it without allow_disruption: true, unless it is the ACL attachment.
-func TestRemovingAKeyFromABridgeThatInstancesUseNeedsAllowDisruption(t *testing.T) {
+func TestRemovingAKeyFromABridgeThatInstancesUseNeedsDisruptive(t *testing.T) {
 	before := declare(KindNetwork, map[string]string{"ipv4.nat": "true", "security.acls": "lan"}, nil, nil)
 	for _, c := range []struct {
 		name    string

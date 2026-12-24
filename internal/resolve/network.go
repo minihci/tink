@@ -175,7 +175,7 @@ func planNetwork(server incus.InstanceServer, r Resource, stack string) (Planned
 	plan := observed(PlannedResource{Resource: r, Action: ActionUpdate, Changes: changes}, current.Config)
 	if users := networkInstances(current.UsedBy); configChanged && len(users) > 0 {
 		list := strings.Join(users, ", ")
-		if !r.AllowDisruption {
+		if !r.Disruptive {
 			plan.Action = ActionBlocked
 			plan.Findings = append(plan.Findings, finding.Errorf(reasonNetworkDisruption, "", "changing a bridge that %d instance(s) use can interrupt their traffic (%s); nothing was changed. Set allow_disruption: true on this resource to apply it", len(users), list))
 		} else {

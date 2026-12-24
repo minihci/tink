@@ -182,17 +182,17 @@ type Resource struct {
 	// does.
 	Restart bool
 
-	// OnImageChange (instance-only) says what apply may do when the image the
+	// Update (instance-only) says what apply may do when the image the
 	// instance was built from no longer matches Image: "report" (default;
 	// the instance is BLOCKED and nothing on it is changed), "ignore" (drift
 	// is shown but config still applies), or "rebuild" (converge it by
 	// rebuilding the root filesystem -- OCI app containers only, digest-pinned
 	// images only). See rebuild.go.
-	OnImageChange string
+	Update string
 
-	// SnapshotVolumes (instance-only, rebuild only) snapshots the
+	// Snapshot (instance-only, rebuild only) snapshots the
 	// instance's custom volumes after the stop and before the rebuild.
-	SnapshotVolumes bool
+	Snapshot bool
 
 	// Incus-only: the escape hatch for anything the `incus` CLI itself can
 	// do that resolve has no first-class resource for -- named, not a
@@ -254,9 +254,9 @@ type Resource struct {
 	// stayed wrongly confident about.
 	Triggers []string
 
-	// Exec-only, and the third of three guards (exactly one of Check, CheckOutput and Triggers). The work is done when CheckOutput.Command's
-	// output equals the declared content of the file resource CheckOutput.Equals names. See OutputCheck, and docs/exec-output-check-design.md.
-	CheckOutput *OutputCheck
+	// Exec-only, and the third of three guards (exactly one of Check, Expect and Triggers). The work is done when Expect.Command's
+	// output equals the declared content of the file resource Expect.Equals names. See Expectation, and docs/exec-output-check-design.md.
+	Expect *Expectation
 
 	// Exec-only. Overrides incusapi's own default agent-boot-readiness
 	// retry budget (see DefaultAgentRetryAttempts/DefaultAgentRetryDelay's
@@ -268,15 +268,15 @@ type Resource struct {
 	// actually varies by guest is the total budget, and a YAML author
 	// naming a specific instance is exactly who'd know it boots slower
 	// than the 11 seconds this was tuned against -- not something worth
-	// gating behind a tink recompile. AgentTimeout is converted to a
+	// gating behind a tink recompile. Wait is converted to a
 	// whole number of DefaultAgentRetryDelay-sized attempts (rounded up)
 	// in exec.go's agentRetry, so a caller reasons about one number in
 	// wall-clock terms instead of two coupled, cadence-shaped ones.
-	AgentTimeout time.Duration
+	Wait time.Duration
 
 	// Exec-only. How long one guest command (check, check_output's command, or command) may run before it is abandoned and the resource
 	// fails. Zero means incusapi.DefaultExecTimeout. Without a bound, one check that hangs hangs the whole plan. It is per attempt, so it
-	// is separate from AgentTimeout, which is how long to wait for a booting VM's agent.
+	// is separate from Wait, which is how long to wait for a booting VM's agent.
 	Timeout time.Duration
 
 	// Image-only: wraps an already-complete VM disk image (a qcow2 or
@@ -285,7 +285,7 @@ type Resource struct {
 	// draws around image building/registry management) into Incus's own
 	// split-image format and imports it under Alias. Source is resolved
 	// relative to this YAML file's own directory at load time, the same
-	// convention File's own SourcePath already uses -- a real, named
+	// convention File's own From already uses -- a real, named
 	// field resolve can anchor, unlike a path buried inside an incus
 	// resource's opaque Check/Command argv. Architecture defaults to
 	// "x86_64" when left empty.
@@ -314,10 +314,10 @@ type Resource struct {
 	Architecture string
 	Properties   map[string]string
 
-	// Description is the description of a network or a network ACL. AllowDisruption (network-only) lets apply change the configuration of a bridge
+	// Description is the description of a network or a network ACL. Disruptive (network-only) lets apply change the configuration of a bridge
 	// that instances are already using, which can interrupt their traffic; without it such a change is BLOCKED and the instances are named. See network.go.
-	Description     string
-	AllowDisruption bool
+	Description string
+	Disruptive  bool
 
 	// Network-ACL-only: the rules, in the order they were declared, with Incus's own field names. A nil list is "not declared" and leaves the
 	// live rules of that direction alone; an empty one is "declared, and there are none". See networkacl.go. The direction is from the NIC's
@@ -368,8 +368,8 @@ func (r Resource) dependencies(all map[string]*Resource) []string {
 	add(r.Project)
 	add(r.Instance)
 	add(r.Image)
-	if r.CheckOutput != nil {
-		add(r.CheckOutput.Equals) // the exec compares with that file, so it waits for it
+	if r.Expect != nil {
+		add(r.Expect.Equals) // the exec compares with that file, so it waits for it
 	}
 	for _, p := range r.Profiles {
 		add(p)

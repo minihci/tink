@@ -5,18 +5,18 @@ import (
 	"strings"
 )
 
-// validateOnImageChange rejects on_image_change configurations that could not be
+// validateUpdate rejects on_image_change configurations that could not be
 // carried out safely, at load time -- before anything touches Incus.
-func validateOnImageChange(r Resource) error {
-	switch r.OnImageChange {
-	case "", OnImageChangeReport, OnImageChangeIgnore, OnImageChangeRebuild:
+func validateUpdate(r Resource) error {
+	switch r.Update {
+	case "", UpdateReport, UpdateIgnore, UpdateRebuild:
 	default:
-		return fmt.Errorf("resource %q: on_image_change must be %q, %q or %q, got %q", r.Name, OnImageChangeReport, OnImageChangeIgnore, OnImageChangeRebuild, r.OnImageChange)
+		return fmt.Errorf("resource %q: on_image_change must be %q, %q or %q, got %q", r.Name, UpdateReport, UpdateIgnore, UpdateRebuild, r.Update)
 	}
-	if r.SnapshotVolumes && r.OnImageChange != OnImageChangeRebuild {
+	if r.Snapshot && r.Update != UpdateRebuild {
 		return fmt.Errorf("resource %q: snapshot_volumes only applies with on_image_change: rebuild", r.Name)
 	}
-	if r.OnImageChange != OnImageChangeRebuild {
+	if r.Update != UpdateRebuild {
 		return nil
 	}
 	if r.VM {

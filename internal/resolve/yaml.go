@@ -42,9 +42,9 @@ type yamlResource struct {
 	Address     string `yaml:"address"`
 	Fingerprint string `yaml:"fingerprint"`
 
-	// Network and network-ACL (Description), network-only (AllowDisruption) -- see Resource.Description and Resource.AllowDisruption.
-	Description     string `yaml:"description"`
-	AllowDisruption bool   `yaml:"allow_disruption"`
+	// Network and network-ACL (Description), network-only (Disruptive) -- see Resource.Description and Resource.Disruptive.
+	Description string `yaml:"description"`
+	Disruptive  bool   `yaml:"allow_disruption"`
 
 	// Network-ACL-only -- see Resource.Ingress. Incus's own rule type, so a rule pastes in from `incus network acl show` unchanged and an unknown
 	// rule field is as much a load error as an unknown resource field.
@@ -70,16 +70,16 @@ type yamlResource struct {
 	Remotes  []string `yaml:"remotes"`
 	Authz    string   `yaml:"authz"`
 
-	Seed       bool   `yaml:"seed"` // file-only -- see Resource.Seed
-	Content    string `yaml:"content"`
-	SourcePath string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
+	Seed    bool   `yaml:"seed"` // file-only -- see Resource.Seed
+	Content string `yaml:"content"`
+	From    string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
 
 	// Shared between File and Instance -- see Resource.Restart's own doc
 	// comment.
 	Restart bool `yaml:"restart"`
 
-	OnImageChange   string `yaml:"on_image_change"`
-	SnapshotVolumes bool   `yaml:"snapshot_volumes"`
+	Update   string `yaml:"on_image_change"`
+	Snapshot bool   `yaml:"snapshot_volumes"`
 
 	// Incus-only. Both are argv for the incus binary, e.g. `command: [image,
 	// import, /path/to.qcow2, --alias, haos-x86-64]` -- never a shell
@@ -93,21 +93,21 @@ type yamlResource struct {
 	Command  []string `yaml:"command"`
 	Triggers []string `yaml:"triggers"`
 
-	// Exec-only, the third guard: see Resource.CheckOutput.
-	CheckOutput *struct {
+	// Exec-only, the third guard: see Resource.Expect.
+	Expect *struct {
 		Command []string `yaml:"command"`
 		Equals  string   `yaml:"equals"`
 	} `yaml:"check_output"`
 
 	// Exec-only. A duration string (e.g. "45s"), parsed below -- see
-	// Resource.AgentTimeout's own doc comment for why this is one
+	// Resource.Wait's own doc comment for why this is one
 	// duration rather than separate attempts/delay fields.
-	AgentTimeout string `yaml:"agent_timeout"`
+	Wait string `yaml:"agent_timeout"`
 
 	// Exec-only. A duration string: how long one guest command may run. See Resource.Timeout.
 	Timeout string `yaml:"timeout"`
 
-	// Image-only. Source is read at load time like SourcePath above --
+	// Image-only. Source is read at load time like From above --
 	// relative to this YAML file's own directory. Architecture defaults
 	// to "x86_64" when left empty. Properties is its own field (not
 	// Config above) since an image has no "config" concept in Incus at
@@ -309,11 +309,11 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 	}
 
 	content := d.Content
-	if d.SourcePath != "" {
+	if d.From != "" {
 		if d.Content != "" {
 			return Resource{}, fmt.Errorf("resource %q: content and source_path are mutually exclusive", d.Name)
 		}
-		src := filepath.Join(dir, d.SourcePath)
+		src := filepath.Join(dir, d.From)
 		data, err := os.ReadFile(src)
 		if err != nil {
 			return Resource{}, fmt.Errorf("resource %q: reading source_path: %w", d.Name, err)
@@ -334,23 +334,23 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 			return Resource{}, fmt.Errorf("resource %q: kind exec requires command", d.Name)
 		}
 		guards := 0
-		for _, set := range []bool{len(d.Check) > 0, d.CheckOutput != nil, len(d.Triggers) > 0} {
+		for _, set := range []bool{len(d.Check) > 0, d.Expect != nil, len(d.Triggers) > 0} {
 			if set {
 				guards++
 			}
 		}
 		if guards == 0 {
-			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, check_output or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.CheckOutput's and Resource.Triggers' own doc comments", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, check_output or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.Expect's and Resource.Triggers' own doc comments", d.Name)
 		}
 		if guards > 1 {
 			return Resource{}, fmt.Errorf("resource %q: kind exec check, check_output and triggers are mutually exclusive -- a check re-derives convergence from live reality every time, triggers only when no such check can be written at all", d.Name)
 		}
-		if d.CheckOutput != nil && (len(d.CheckOutput.Command) == 0 || d.CheckOutput.Equals == "") {
+		if d.Expect != nil && (len(d.Expect.Command) == 0 || d.Expect.Equals == "") {
 			return Resource{}, fmt.Errorf("resource %q: check_output requires both command and equals", d.Name)
 		}
-		if d.AgentTimeout != "" {
+		if d.Wait != "" {
 			var err error
-			agentTimeout, err = time.ParseDuration(d.AgentTimeout)
+			agentTimeout, err = time.ParseDuration(d.Wait)
 			if err != nil {
 				return Resource{}, fmt.Errorf("resource %q: agent_timeout: %w", d.Name, err)
 			}
@@ -361,7 +361,7 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 			// never been set at all instead of reporting it as the invalid
 			// value it actually is.
 			if agentTimeout < 0 {
-				return Resource{}, fmt.Errorf("resource %q: agent_timeout: must not be negative, got %s", d.Name, d.AgentTimeout)
+				return Resource{}, fmt.Errorf("resource %q: agent_timeout: must not be negative, got %s", d.Name, d.Wait)
 			}
 		}
 		if d.Timeout != "" {
@@ -374,7 +374,7 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 				return Resource{}, fmt.Errorf("resource %q: timeout: must not be negative, got %s", d.Name, d.Timeout)
 			}
 		}
-	} else if d.AgentTimeout != "" {
+	} else if d.Wait != "" {
 		return Resource{}, fmt.Errorf("resource %q: agent_timeout is exec-only", d.Name)
 	} else if d.Timeout != "" {
 		return Resource{}, fmt.Errorf("resource %q: timeout is exec-only", d.Name)
@@ -393,60 +393,60 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 	}
 
 	return Resource{
-		Kind:            kind,
-		Name:            d.Name,
-		Project:         d.Project,
-		DependsOn:       d.DependsOn,
-		Image:           d.Image,
-		Profiles:        d.Profiles,
-		VM:              d.VM,
-		Ephemeral:       d.Ephemeral,
-		Pool:            d.Pool,
-		Location:        d.Location,
-		Engine:          d.Engine,
-		Remote:          d.Remote,
-		Address:         d.Address,
-		Fingerprint:     d.Fingerprint,
-		Backup:          d.Backup.toVolumeBackup(),
-		Defaults:        d.Defaults.toStackDefaults(),
-		Description:     d.Description,
-		AllowDisruption: d.AllowDisruption,
-		Ingress:         d.Ingress,
-		Egress:          d.Egress,
-		Config:          d.Config,
-		Devices:         d.Devices,
-		Instance:        d.Instance,
-		Ownership:       d.Ownership,
-		Network:         d.Network,
-		Timezone:        d.Timezone,
-		Remotes:         d.Remotes,
-		Authz:           d.Authz,
-		Path:            d.Path,
-		Seed:            d.Seed,
-		Content:         content,
-		Restart:         d.Restart,
-		OnImageChange:   d.OnImageChange,
-		SnapshotVolumes: d.SnapshotVolumes,
-		Check:           d.Check,
-		Command:         d.Command,
-		Triggers:        d.Triggers,
-		CheckOutput:     checkOutputOf(d.CheckOutput),
-		AgentTimeout:    agentTimeout,
-		Timeout:         timeout,
-		Alias:           d.Alias,
-		Source:          source,
-		Architecture:    architecture,
-		Properties:      d.Properties,
+		Kind:         kind,
+		Name:         d.Name,
+		Project:      d.Project,
+		DependsOn:    d.DependsOn,
+		Image:        d.Image,
+		Profiles:     d.Profiles,
+		VM:           d.VM,
+		Ephemeral:    d.Ephemeral,
+		Pool:         d.Pool,
+		Location:     d.Location,
+		Engine:       d.Engine,
+		Remote:       d.Remote,
+		Address:      d.Address,
+		Fingerprint:  d.Fingerprint,
+		Backup:       d.Backup.toVolumeBackup(),
+		Defaults:     d.Defaults.toStackDefaults(),
+		Description:  d.Description,
+		Disruptive:   d.Disruptive,
+		Ingress:      d.Ingress,
+		Egress:       d.Egress,
+		Config:       d.Config,
+		Devices:      d.Devices,
+		Instance:     d.Instance,
+		Ownership:    d.Ownership,
+		Network:      d.Network,
+		Timezone:     d.Timezone,
+		Remotes:      d.Remotes,
+		Authz:        d.Authz,
+		Path:         d.Path,
+		Seed:         d.Seed,
+		Content:      content,
+		Restart:      d.Restart,
+		Update:       d.Update,
+		Snapshot:     d.Snapshot,
+		Check:        d.Check,
+		Command:      d.Command,
+		Triggers:     d.Triggers,
+		Expect:       checkOutputOf(d.Expect),
+		Wait:         agentTimeout,
+		Timeout:      timeout,
+		Alias:        d.Alias,
+		Source:       source,
+		Architecture: architecture,
+		Properties:   d.Properties,
 	}, nil
 }
 
-// checkOutputOf turns the parsed check_output block into the Resource's OutputCheck, or nil when there is none.
+// checkOutputOf turns the parsed check_output block into the Resource's Expectation, or nil when there is none.
 func checkOutputOf(c *struct {
 	Command []string `yaml:"command"`
 	Equals  string   `yaml:"equals"`
-}) *OutputCheck {
+}) *Expectation {
 	if c == nil {
 		return nil
 	}
-	return &OutputCheck{Command: c.Command, Equals: c.Equals}
+	return &Expectation{Command: c.Command, Equals: c.Equals}
 }

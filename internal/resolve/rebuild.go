@@ -27,9 +27,9 @@ import (
 //   - instance snapshots make it fail; custom-volume snapshots do not.
 
 const (
-	OnImageChangeReport  = "report"
-	OnImageChangeIgnore  = "ignore"
-	OnImageChangeRebuild = "rebuild"
+	UpdateReport  = "report"
+	UpdateIgnore  = "ignore"
+	UpdateRebuild = "rebuild"
 )
 
 // rebuildSlot serializes rebuilds across a whole apply, so two instances are
@@ -153,7 +153,7 @@ type rebuildOps interface {
 	PullImage(ctx context.Context, image string) (fingerprint string, err error)
 	Stop(name string) error
 	Start(name string) error
-	SnapshotVolumes(name, snapshot string) ([]string, error)
+	Snapshot(name, snapshot string) ([]string, error)
 	Rebuild(name, fingerprint string) error
 	ApplyConfig(r Resource) error
 }
@@ -219,9 +219,9 @@ func runRebuild(ctx context.Context, ops rebuildOps, r Resource, now func() time
 	}
 
 	// After the stop, so the copy is consistent (a live SQLite WAL is not).
-	if r.SnapshotVolumes {
+	if r.Snapshot {
 		snap := "tink-pre-rebuild-" + now().UTC().Format("20060102T150405Z")
-		vols, err := ops.SnapshotVolumes(r.Name, snap)
+		vols, err := ops.Snapshot(r.Name, snap)
 		if abandoned(err) {
 			return fmt.Errorf("snapshotting volumes: %w; %s is left stopped, not restarted, because the snapshot may still be running; the rebuild went no further", err, r.Name)
 		}
@@ -380,8 +380,8 @@ func (o incusRebuildOps) Start(name string) error {
 	return instance.EnsureRunningWithin(o.server, name, o.limit(false))
 }
 
-// SnapshotVolumes snapshots every custom volume attached to the instance.
-func (o incusRebuildOps) SnapshotVolumes(name, snapshot string) ([]string, error) {
+// Snapshot snapshots every custom volume attached to the instance.
+func (o incusRebuildOps) Snapshot(name, snapshot string) ([]string, error) {
 	inst, err := incusapi.Bounded(o.limit(false), "reading "+name, func() (*api.Instance, error) {
 		inst, _, err := o.server.GetInstance(name)
 		return inst, err

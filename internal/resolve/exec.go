@@ -35,17 +35,17 @@ const (
 )
 
 // agentRetry returns the agent-boot retry budget to use for r: the
-// package default when r.AgentTimeout is unset (the common case), or
+// package default when r.Wait is unset (the common case), or
 // that duration converted to a whole number of DefaultAgentRetryDelay-
 // sized attempts (rounded up) when a slower-booting guest needs more
-// than the default's margin -- see Resource.AgentTimeout's own doc
+// than the default's margin -- see Resource.Wait's own doc
 // comment for why the cadence itself isn't also overridden here.
 func agentRetry(r Resource) (attempts int, delay time.Duration) {
 	delay = incusapi.DefaultAgentRetryDelay
-	if r.AgentTimeout <= 0 {
+	if r.Wait <= 0 {
 		return incusapi.DefaultAgentRetryAttempts, delay
 	}
-	attempts = int(math.Ceil(float64(r.AgentTimeout) / float64(delay)))
+	attempts = int(math.Ceil(float64(r.Wait) / float64(delay)))
 	if attempts < 1 {
 		attempts = 1
 	}
@@ -124,10 +124,10 @@ func execState(ctx context.Context, server incus.InstanceServer, r Resource, att
 		return code == 0, "", nil
 	}
 
-	if r.CheckOutput != nil {
+	if r.Expect != nil {
 		return outputCheckConverged(func(command []string) (int, string, error) {
 			return incusapi.ExecInGuestContext(ctx, server, r.Instance, command, attempts, delay, r.Timeout)
-		}, r.CheckOutput)
+		}, r.Expect)
 	}
 
 	return inst.Config[triggerHashConfigKey(r.Name)] == triggerHash(r.Triggers), "", nil
@@ -192,7 +192,7 @@ func runExec(ctx context.Context, server incus.InstanceServer, r Resource) error
 
 	// The check_output guard can say, right away and for free, whether the command took effect; a change reported as made that did not take effect
 	// would otherwise only show up as the next plan's surprise.
-	if r.CheckOutput != nil {
+	if r.Expect != nil {
 		ok, why, err := execState(ctx, s, r, attempts, delay)
 		if err != nil {
 			return fmt.Errorf("checking %s after running %v: %w", r.Instance, r.Command, err)
