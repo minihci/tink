@@ -132,6 +132,7 @@ the backup target (`location: other-host`), and a small HTTP receiver for both a
 | the receiver answered HTTP 500 while the recovery was due | the message was kept, the helper was `degraded` (`alerts are not getting out`, `1 waiting`), and the message arrived within a minute of the receiver answering again |
 | the helper was restarted while the copy was failing | no second message; the recovery arrived later |
 | an instance declared `state: stopped` was started by hand | `blocked: declared/instance/default/parked` arrived 11 seconds later, in the same message as a copy's recovery; `recovered` arrived after it was stopped |
+| an instance could not start (another program held the host port of its proxy device) | `1 new problem / failing: declared/instance/default/NAME: it did not start or did not stay up; the daemon tries again` when the first start failed, and seven and a half minutes later, once, `1 given up / failing: ... in five attempts; the daemon gave up`. Started by hand with the port free: `1 recovered` |
 | the helper's instance was stopped for over three minutes | no request reached the heartbeat address until it was started again |
 | the daemon's log, the status document and `tink plan` were searched for the two addresses and their tokens | none found |
 

@@ -83,6 +83,8 @@ state: stopped
 
 An instance is declared `running` unless it says `state: stopped`. `plan apply` creates a stopped instance without starting it and stops one that runs; the daemon leaves a stopped one alone, and only reports one that runs. `state: stopped` cannot be combined with `restart: true` or `ephemeral: true`. `tink export` writes `state: stopped` for a stopped instance.
 
+**An app that is meant to run once and end** (a migration, a job that exits when it is done) is, to the daemon, an instance that stopped and is declared running: it is **started again**. One that runs for ten minutes or more is started two minutes after it ends, every time. One that ends sooner is started five times, with a longer wait each time, and then the daemon gives up, reports it `failing` and sends a message. There is no field that says "this one is meant to end". Declare such an instance `state: stopped` and start it by hand when it should run (the daemon reports it `blocked` while it runs and never stops it), or give it `heal: {none: "runs once and ends"}`, with which the daemon reports that it is stopped and starts nothing. `plan apply` has its own check on a start it makes: an instance that is not running two seconds later fails the apply ([docker-to-tink.md](docker-to-tink.md)).
+
 ## What you see
 
 The daemon reports each object that is not as applied in its status document ([helper.md](helper.md#the-states-list)), with one of these states and a fixed reason. An object that is as applied is not listed; one line, `declared: converged`, says the daemon is comparing at all.
@@ -133,5 +135,7 @@ On the lab server (Incus 7.8, a helper installed with `--binary` from a developm
 | a copy of an owned instance (`incus copy`) | not listed and not started in 5 minutes |
 | a rebuild made slow (tink frozen for 200 seconds with the instance stopped and marked) | the instance stayed stopped; state `skipped`, "tink is working on it" |
 | a rebuild run to its end | the mark was written before the stop and removed after the start; `plan` then said no changes |
+| an instance that cannot start (stopped, and another program holding the host port of its proxy device) | reported `failing`, "the daemon tries again", two minutes after the stop; the fifth attempt about eight minutes after the first, then "the daemon gave up" and no further start. Started by hand once the port was free, it was no longer listed |
+| Incus restarted (`systemctl restart incus`) with the daemon connected, then a CPU limit changed by hand | the daemon's log said the event stream had ended and that it subscribed again; the limit was put back 126 seconds after it was changed |
 
-**Not run live:** an instance that does not start (the five attempts and giving up are tested on fakes); a write that is refused; a network in use (fakes); a virtual machine (the lab has no KVM); a host reboot or an Incus restart with the daemon connected; a server with thousands of objects (a pass lists every instance, profile, volume, network and ACL each minute).
+**Not run live:** a write that is refused; a network in use (fakes); a virtual machine (the lab has no KVM); a host reboot; a server with thousands of objects (a pass lists every instance, profile, volume, network and ACL each minute).

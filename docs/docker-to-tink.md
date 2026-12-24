@@ -173,7 +173,7 @@ summary: no changes
 
 When the run fails after the instance exists (it stopped straight after its start), no file is written and the instance is left for you to look at; remove it before running again.
 
-Run live on Incus 7.8 (L-2026-12-24), each followed by `tink plan NAME.yaml` saying no changes: nginx with a published port, Uptime Kuma (a volume, a port, `--restart`), Grafana (a volume owned by the image's user), MariaDB (a secret: blocked until `tink secret set`, then no changes), Vaultwarden (a volume, a loopback port) and Navidrome (`--user`, two volumes); MariaDB without its password was reported as failed with the image's own error from its console log.
+Run live on Incus 7.8 (L-2026-12-24), each followed by `tink plan NAME.yaml` saying no changes: nginx with a published port, Uptime Kuma (a volume, a port, `--restart`), Grafana (a volume owned by the image's user), MariaDB (a secret: blocked until `tink secret set`, then no changes), Vaultwarden (a volume, a loopback port) and Navidrome (`--user`, two volumes); MariaDB without its password was reported as failed with the image's own error from its console log. And a volume with the app's name (`--name fix-web -v fix-web:/data`): made as `fix-web-data` with the note, the file planned as no changes; refused with nothing made when a volume of the old name existed, when one of the new name existed, and when another mount of the run used the new name; kept as given with `--no-file`.
 
 ## From an instance that already exists
 

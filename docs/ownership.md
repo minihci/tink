@@ -203,8 +203,11 @@ Nothing is deleted when:
 - With a container and its volume taken out of a file, `plan apply` answered with `y` deleted the container; the volume stayed with its contents and was listed as kept; the next plan said `summary: no changes` and exited 0.
 - A resource that was BLOCKED, with `--yes`: `nothing was deleted: the apply did not converge`, exit status 3, every object still there.
 - A stack of only its name: `plan` listed two containers, a bridge and an ACL to delete, and two volumes and the project as kept. `plan apply --yes` deleted the four; `plan apply --yes --delete-data` then deleted both volumes and the project, with the one cached image in it.
+- A deletion that fails partway: three containers to delete, the second with `security.protection.delete` set by hand. `plan apply --yes` deleted the first, stopped with `deleting stopped: 1 deleted, 2 left`, named both and Incus's reason, and exited 1. The next `plan` listed the two. With the protection taken off, the next `plan apply --yes` deleted them and exited 0.
+- A project's `default` profile that the stack owned (claimed with `--adopt`) and stopped declaring: listed as `kept, Incus never deletes a project's default profile`; `plan apply --yes` exited 0 three times in a row (the last with `--delete-data`), and `plan` then said no changes. With the project itself no longer declared, the project was deleted and the profile was not listed. The project `default`, adopted and no longer declared: `kept, Incus never deletes the project default`.
+- A container with three snapshots and one with a volume and one snapshot: the list said `its root disk and its 3 snapshots go with it` and `its root disk and its 1 snapshot go with it`; one with none said nothing about snapshots.
 
-**Not run live:** a virtual machine (the lab has no KVM), an image from `kind: image`, a failure in the middle of a deletion and an interrupt during one (fakes only), and a certificate restricted to some projects.
+**Not run live:** a virtual machine (the lab has no KVM), an image from `kind: image`, an interrupt during a deletion (fakes only), and a certificate restricted to some projects.
 
 ## The stamps cannot be declared or exported
 
