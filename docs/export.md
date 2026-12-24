@@ -50,6 +50,11 @@ with the same comparison `plan` uses, against the fingerprint the instance was b
   `plan` on the file reports it as drift.
 - **cannot be checked** (offline, registry down): written as recorded, with a note.
 - **not an OCI instance** (a VM from an image alias): `image:` is left for you to fill in, with a comment.
+- **no remote for its registry**: `image:` is left for you to fill in, and the comment names the registry and the command that adds a remote for it.
+
+Which remote the reference belongs to is read from the registry host the image records (`image.description`), matched against the client
+configuration's OCI remotes. `docker.io` is `docker-oci` wherever the configuration points that remote (a mirror), the same answer the reference
+gets on the way in ([remote.md](remote.md)). On fakes only: no mirror was at hand to run it against.
 
 ### Secrets
 

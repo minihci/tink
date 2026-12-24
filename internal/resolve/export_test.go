@@ -3,6 +3,7 @@ package resolve
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,6 +69,59 @@ func TestOCIRemoteIsFoundFromTheImageDescription(t *testing.T) {
 	}
 	if n, _ := ociRemoteFor(env, "registry.example/x (OCI)"); n != "" {
 		t.Errorf("an unconfigured registry must not guess a remote, got %q", n)
+	}
+}
+
+// A client configuration may point docker-oci at a mirror (#267). An instance made before that, or from another machine, says docker.io in its image's
+// description; one made through the mirror says the mirror's host (Incus writes the name skopeo reports, client/oci_images.go). Both are docker-oci.
+func TestDockerOCIPointedAtAMirrorIsStillFoundForDockerHub(t *testing.T) {
+	env := &imageEnv{conf: &cliconfig.Config{Remotes: map[string]cliconfig.Remote{
+		"docker-oci": {Addrs: []string{"https://mirror.example.org"}, Protocol: "oci"},
+		"ghcr":       {Addrs: []string{"https://ghcr.io"}, Protocol: "oci"},
+	}}}
+	if n, _ := ociRemoteFor(env, "docker.io/louislam/uptime-kuma (OCI)"); n != "docker-oci" {
+		t.Errorf("docker.io with docker-oci as a mirror -> %q, want docker-oci", n)
+	}
+	if n, _ := ociRemoteFor(env, "mirror.example.org/louislam/uptime-kuma (OCI)"); n != "docker-oci" {
+		t.Errorf("the mirror's own host -> %q, want docker-oci", n)
+	}
+	if n, _ := ociRemoteFor(env, "quay.io/x/y (OCI)"); n != "" {
+		t.Errorf("another registry must not become docker-oci, got %q", n)
+	}
+}
+
+func TestExportWorksOutTheImageWhenDockerOCIIsAMirror(t *testing.T) {
+	dir := t.TempDir()
+	conf := "remotes:\n  docker-oci:\n    addr: https://mirror.example.org\n    protocol: oci\n    public: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INCUS_CONF", dir)
+
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.YAML, "image: docker-oci:louislam/uptime-kuma:2\n") {
+		t.Errorf("the image is docker-oci's, wherever docker-oci points:\n%s", res.YAML)
+	}
+}
+
+// When no remote is configured for the registry an instance was made from, the file says which registry, so the person knows what to add.
+func TestExportSaysWhichRegistryHasNoRemote(t *testing.T) {
+	inst := kumaInstance()
+	inst.Config["image.description"] = "registry.example.org/team/app (OCI)"
+	s := &exportServer{inst: inst, volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.YAML, "no OCI remote is configured for the registry registry.example.org") {
+		t.Errorf("the comment must name the registry that has no remote:\n%s", res.YAML)
+	}
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "registry.example.org") {
+		t.Errorf("the note must name it too: %v", res.Notes)
 	}
 }
 

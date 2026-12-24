@@ -311,7 +311,14 @@ func exportInstance(server, scoped incus.InstanceServer, env *imageEnv, inst *ap
 func exportImage(server incus.InstanceServer, env *imageEnv, inst *api.Instance, cfg map[string]string, opts ExportOptions, note func(string, ...any)) (image string, rt *ociRuntime, comments []string) {
 	id := cfg["image.id"]
 	remoteName, remote := ociRemoteFor(env, cfg["image.description"])
-	if id == "" || remoteName == "" {
+	if id != "" && remoteName == "" {
+		// The reference is known and the registry is not one of this machine's remotes: say which, so the person knows what to add.
+		host := descriptionHost(cfg["image.description"])
+		comments = append(comments, fmt.Sprintf("image: could not be worked out: the instance was built from %q and no OCI remote is configured for the registry %s. Add one (`incus remote add NAME https://%s --protocol=oci`) and set image: NAME:%s", cfg["image.description"], host, host, id))
+		note("image: could not be worked out: no OCI remote is configured for the registry %s; left for you to fill in", host)
+		return "", nil, comments
+	}
+	if id == "" {
 		comments = append(comments, fmt.Sprintf("image: could not be worked out (image.id %q, built from %q); set it by hand", id, cfg["image.description"]))
 		note("image: could not be worked out; left for you to fill in")
 		return "", nil, comments
@@ -386,9 +393,18 @@ func imageDerivedKeys(cfg map[string]string, rt ociRuntime) map[string]bool {
 	return derived
 }
 
-// ociRemoteFor finds the configured OCI remote for an image.description such as "docker.io/louislam/uptime-kuma (OCI)".
-func ociRemoteFor(env *imageEnv, description string) (string, cliconfig.Remote) {
+// descriptionHost is the registry host in an image.description such as "docker.io/louislam/uptime-kuma (OCI)".
+func descriptionHost(description string) string {
 	host, _, _ := strings.Cut(strings.TrimSuffix(description, " (OCI)"), "/")
+	return host
+}
+
+// ociRemoteFor finds the configured OCI remote for an image.description such as "docker.io/louislam/uptime-kuma (OCI)": the remote whose address has the
+// description's host. docker.io is what docker-oci means wherever the client configuration points it (a mirror, #267), which is the answer
+// instance.Qualify gives the same reference on the way in; an instance made before the remote was pointed at the mirror, or from another machine, says
+// docker.io, and one made through the mirror says the mirror's host, which the first rule finds.
+func ociRemoteFor(env *imageEnv, description string) (string, cliconfig.Remote) {
+	host := descriptionHost(description)
 	var names []string
 	for n, r := range env.remotes() {
 		if r.Protocol == "oci" && remoteHost(r) == host {
@@ -396,11 +412,17 @@ func ociRemoteFor(env *imageEnv, description string) (string, cliconfig.Remote) 
 		}
 	}
 	if len(names) == 0 {
+		if r, ok := env.remotes()[dockerHubRemote]; ok && r.Protocol == "oci" && host == "docker.io" {
+			return dockerHubRemote, r
+		}
 		return "", cliconfig.Remote{}
 	}
 	sort.Strings(names)
 	return names[0], env.remotes()[names[0]]
 }
+
+// dockerHubRemote is the built-in OCI remote for Docker Hub (internal/incusconf).
+const dockerHubRemote = "docker-oci"
 
 // secretName is a store name for an environment variable of an instance.
 func secretName(instance, key string) string {
