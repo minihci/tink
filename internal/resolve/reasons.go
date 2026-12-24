@@ -58,6 +58,8 @@ const (
 	reasonRecordNone           = "no applied record can be written"
 	reasonACLUnchecked         = "a network ACL could not be checked"
 	reasonACLMissing           = "a network ACL does not exist"
+	reasonNetworkUnchecked     = "a network could not be checked"
+	reasonNetworkMissing       = "a network does not exist"
 	reasonOCINICNoName         = "an OCI NIC has no name"
 	reasonNATProxyNotIP        = "a NAT proxy connects to something that is not an IP address"
 	reasonNATProxyNotStatic    = "a NAT proxy connects to an address the instance does not hold"

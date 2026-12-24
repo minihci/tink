@@ -193,6 +193,7 @@ func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 			return p, err
 		}
 		p.Findings = append(p.Findings, aclReferenceWarnings(s, r, opts.acls)...)
+		p = withNetworkReferences(s, r, opts.networks, p)
 		return withOtherExtras(s, r, venv, opts, p, nil)
 	case KindStorageVolume:
 		p, err := planStorageVolume(s, r, venv)
@@ -210,7 +211,7 @@ func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 		p.Findings = append(p.Findings, opts.listenerWarnings[r.Name]...)
 		p.Findings = append(p.Findings, rootDiskWarnings(s, r, opts.profiles)...)
 		p.Findings = append(p.Findings, aclReferenceWarnings(s, r, opts.acls)...)
-		return p, nil
+		return withNetworkReferences(s, r, opts.networks, p), nil
 	case KindFile:
 		return planPlacedFile(s, r)
 	case KindIncus:

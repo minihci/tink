@@ -34,6 +34,13 @@ func (s *lookupServer) GetProject(name string) (*api.Project, string, error) {
 	return &api.Project{Name: name}, "", nil
 }
 
+func (s *lookupServer) GetNetwork(name string) (*api.Network, string, error) {
+	if s.err != nil {
+		return nil, "", s.err
+	}
+	return &api.Network{Name: name, Managed: true}, "", nil
+}
+
 func (s *lookupServer) GetProfile(name string) (*api.Profile, string, error) {
 	if s.err != nil {
 		return nil, "", s.err

@@ -52,6 +52,13 @@ type PlanOptions struct {
 	// when the stack does not declare it (networkacl.go). Set with targets, from the full stack, because an ACL and what names it land in
 	// different levels.
 	acls map[string]bool
+	// networks are the names of the WHOLE stack's network resources, for the same reason: a NIC on a network the stack does not declare is checked
+	// against the server (networkref.go).
+	networks map[string]bool
+	// progress, when set, is handed every line of an apply as it is known (WithProgress, apply_run.go); tick is how often a slow step says it is
+	// still going (zero: defaultTick; a test uses a short one).
+	progress func(line string)
+	tick     time.Duration
 	// extras: also report, for each instance that exists, what it carries that the stack does not declare (see Extras). Set by WithExtras.
 	extras bool
 	// projectNotes are warnings about resources that name no project in a stack where others do (see mixedProjectNotes), by resource
@@ -76,6 +83,7 @@ func (o PlanOptions) ForResources(resources []Resource) PlanOptions {
 	o.targets = backupTargets(resources)
 	o.profiles = declaredProfiles(resources)
 	o.acls = declaredACLs(resources)
+	o.networks = declaredNetworks(resources)
 	o.stack, _ = StackName(resources) // more than one is reported by Levels
 	o.projectNotes = mixedProjectNotes(resources)
 	o.firstStart = firstStartFiles(resources)
@@ -102,6 +110,9 @@ func (o PlanOptions) withTargets(resources []Resource) PlanOptions {
 	}
 	if o.acls == nil {
 		o.acls = declaredACLs(resources)
+	}
+	if o.networks == nil {
+		o.networks = declaredNetworks(resources)
 	}
 	if o.firstStart == nil {
 		o.firstStart = firstStartFiles(resources)

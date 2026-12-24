@@ -263,7 +263,8 @@ func TestPlanOne_NATProxyWithoutAStaticAddressWarnsBeforeTheInstanceExists(t *te
 		"eth0":  nicWith(),
 		"https": natProxy("tcp:203.0.113.10:443", "tcp:198.51.100.77:443"),
 	})
-	opts := PlanOptions{env: &imageEnv{offline: true, conf: &cliconfig.Config{Remotes: ociTestRemotes}}}.ForResources([]Resource{r})
+	// the server has nothing yet, so the bridge the NIC is on is the stack's own
+	opts := PlanOptions{env: &imageEnv{offline: true, conf: &cliconfig.Config{Remotes: ociTestRemotes}}}.ForResources([]Resource{r, {Kind: KindNetwork, Name: "incusbr0"}})
 	p, err := planOne(&lookupServer{err: errNotFound}, r, opts)
 	if err != nil {
 		t.Fatalf("planOne() error = %v", err)

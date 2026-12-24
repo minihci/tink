@@ -419,16 +419,3 @@ func TestAnInterruptedRemovalDeletesNothingMore(t *testing.T) {
 		t.Errorf("err %v, deleted %v, calls %v", err, addresses(res.Deleted), f.shared.calls)
 	}
 }
-
-// What --delete-data adds is a list of its own: the data, and what can only go once the data has.
-func TestBeyondIsWhatTheDataAdds(t *testing.T) {
-	f := newRemoveFake()
-	f.shared.instances = []api.Instance{container("p", "web", stamps("blog", "instance/p/web"), nil)}
-	f.shared.volumes["default"] = []api.StorageVolume{{Name: "data", Project: "p", Type: "custom", StorageVolumePut: api.StorageVolumePut{Config: stamps("blog", "storage-volume/p/default/data")}}}
-	f.shared.projects = []api.Project{{Name: "p", ProjectPut: api.ProjectPut{Config: stamps("blog", "project/p")}, UsedBy: []string{"/1.0/instances/web?project=p", "/1.0/storage-pools/default/volumes/custom/data?project=p"}}}
-	first, _ := PlanRemoval(f, stackOf("blog"), false)
-	all, _ := PlanRemoval(f, stackOf("blog"), true)
-	if want := []string{"storage-volume/p/default/data", "project/p"}; !reflect.DeepEqual(addresses(all.Beyond(first)), want) {
-		t.Errorf("beyond: %v, want %v", addresses(all.Beyond(first)), want)
-	}
-}

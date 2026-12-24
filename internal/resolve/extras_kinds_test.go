@@ -69,7 +69,7 @@ func TestPlanSaysWhatAProfileKeepsThatTheStackNoLongerDeclares(t *testing.T) {
 	r := Resource{Kind: KindProfile, Name: "web",
 		Config:  map[string]string{"limits.memory": "1GiB"},
 		Devices: map[string]map[string]string{"eth0": {"type": "nic", "network": "br0"}}}
-	s := &kindsServer{profile: live}
+	s := &kindsServer{profile: live, network: &api.Network{Name: "br0", Managed: true}} // the bridge its NIC is on is there
 
 	p := planExtrasOf(t, s, r)
 	if p.Action != ActionNone || len(p.Changes) != 0 {

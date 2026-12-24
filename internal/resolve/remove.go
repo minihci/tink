@@ -69,22 +69,6 @@ type Removal struct {
 // Empty reports that the stack declares everything it owns.
 func (r Removal) Empty() bool { return len(r.Delete) == 0 && len(r.Kept) == 0 }
 
-// Beyond is what r would delete that first would not, in r's order: with first planned without the data and r with it, it is the list of
-// --delete-data's own, the data and what can only go once the data has.
-func (r Removal) Beyond(first Removal) []Undeclared {
-	in := map[string]bool{}
-	for _, u := range first.Delete {
-		in[u.Address] = true
-	}
-	var out []Undeclared
-	for _, u := range r.Delete {
-		if !in[u.Address] {
-			out = append(out, u)
-		}
-	}
-	return out
-}
-
 const keptHoldsData = "kept, holds data"
 
 // usedByKey turns one entry of an object's used_by list into the address of what it names, in the form the resource stamp uses, so that it can be

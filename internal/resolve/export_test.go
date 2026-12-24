@@ -78,6 +78,11 @@ type exportServer struct {
 	volCfg map[string]string
 }
 
+// every network a NIC names is on the server (networkref.go)
+func (s *exportServer) GetNetwork(name string) (*api.Network, string, error) {
+	return &api.Network{Name: name, Managed: true}, "", nil
+}
+
 func (s *exportServer) UseProject(string) incus.InstanceServer { return s }
 
 func (s *exportServer) GetInstance(name string) (*api.Instance, string, error) {

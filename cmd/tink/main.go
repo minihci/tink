@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the helper runs in images with no zoneinfo of their own, and its schedules are evaluated in a named zone
@@ -279,6 +280,7 @@ because of them; Incus's and tink's own keys are not counted. See docs/plan-extr
 			// whose the declared objects are is not a plan line of any resource (ownership.go): one line after the levels, whatever they said
 			stackName, _ := resolve.StackName(resources) // more than one is an error that Levels has reported already
 			owned := resolve.NewOwnershipReport(stackName, resolve.AdoptOnApply(resources))
+			var count planCount
 			for i, level := range levels {
 				if err := ctx.Err(); err != nil {
 					return fmt.Errorf("plan interrupted: %w", err)
@@ -290,18 +292,27 @@ because of them; Incus's and tink's own keys are not counted. See docs/plan-extr
 				}
 				for _, p := range plans {
 					printPlanned(cmd.OutOrStdout(), p)
+					count.add(p.Action)
 					owned.Add(p)
 					if p.Extras != nil && !p.Extras.Empty() {
 						withExtras++
 					}
 				}
 			}
+			// what the stack owns on the server and no longer declares: a group of its own, after the levels (remove.go)
+			removal, err := planRemoval(server, resources, false)
+			if err != nil {
+				return err
+			}
+			printPlannedRemoval(cmd.OutOrStdout(), removal, args)
+			count.remove = len(removal.Delete)
 			for _, line := range owned.Lines() {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
 			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
-			return nil
+			fmt.Fprintln(cmd.OutOrStdout(), count.summary())
+			return count.exit()
 		},
 	}
 
@@ -314,7 +325,7 @@ because of them; Incus's and tink's own keys are not counted. See docs/plan-extr
 
 // newPlanApplyCmd takes the flags it shares with `plan`, which declares them as persistent flags and so owns them.
 func newPlanApplyCmd(flags *stackFlags) *cobra.Command {
-	var adopt bool
+	var adopt, yes, deleteData bool
 	cmd := &cobra.Command{
 		Use:   "apply [flags] [FILE...]",
 		Short: "Converge a set of resources declared in YAML to match",
@@ -368,17 +379,71 @@ See docs/ownership.md.`, resolve.DefaultFile),
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
-			actions, err := resolve.ApplyPrepared(ctx, server, resources, stack.Levels, opts)
-			for _, a := range actions {
-				fmt.Fprintln(cmd.OutOrStdout(), a)
+			// each line is printed as it is known, so a long apply is seen to be working (#318); the list it returns holds the same lines
+			out := cmd.OutOrStdout()
+			_, err = applyStack(ctx, server, resources, stack.Levels, opts.WithProgress(func(line string) { fmt.Fprintln(out, line) }))
+			noteUndeclaredPolicies(out, backuprun.ServerEngine{Server: server}, resources)
+			noteHelper(out, server, time.Now(), resources)
+			// last, and only when everything above converged: what the stack owns and no longer declares (remove.go)
+			err = removeUndeclared(ctx, cmd, server, resources, args, err, yes, deleteData)
+			var blocked *resolve.NotConvergedError
+			if errors.As(err, &blocked) {
+				return &exitCodeError{code: exitBlocked, msg: err.Error()}
 			}
-			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
-			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "delete what the stack no longer declares without asking (for a script; without a terminal and without this, nothing is deleted and the exit status is 4)")
+	cmd.Flags().BoolVar(&deleteData, "delete-data", false, "also delete the data the stack no longer declares: storage volumes and virtual machines, which are kept otherwise. They are listed on their own and asked about on their own")
 	cmd.Flags().BoolVar(&adopt, "adopt", false, "first claim the declared objects that exist and have no ownership stamp (user.tink.intent.stack), or carry stamps made for another resource (copies), writing the owner and resource stamps and restarting nothing; the stack must have a name")
 	return cmd
+}
+
+// planCount is what a plan found, for its last line and its exit status.
+type planCount struct{ create, update, rebuild, deferred, blocked, remove int }
+
+func (c *planCount) add(a resolve.Action) {
+	switch a {
+	case resolve.ActionCreate:
+		c.create++
+	case resolve.ActionUpdate:
+		c.update++
+	case resolve.ActionRebuild:
+		c.rebuild++
+	case resolve.ActionDeferred:
+		c.deferred++
+	case resolve.ActionBlocked:
+		c.blocked++
+	}
+}
+
+// summary is the plan's last line: "no changes", or what apply would do. What is kept is not a change.
+func (c planCount) summary() string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{{c.create, "to create"}, {c.update, "to update"}, {c.rebuild, "to rebuild"}, {c.deferred, "deferred"}, {c.remove, "to delete"}, {c.blocked, "blocked"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
+		}
+	}
+	if len(parts) == 0 {
+		return "summary: no changes"
+	}
+	return "summary: " + strings.Join(parts, ", ")
+}
+
+// exit is the plan's exit status (#296): nil for no changes, exitBlocked when anything is blocked, exitChanges when apply would change something.
+// The plan has been printed, so the error says nothing more.
+func (c planCount) exit() error {
+	switch {
+	case c.blocked > 0:
+		return &exitCodeError{code: exitBlocked, silent: true}
+	case c.create+c.update+c.rebuild+c.deferred+c.remove > 0:
+		return &exitCodeError{code: exitChanges, silent: true}
+	}
+	return nil
 }
 
 func actionLabel(a resolve.Action) string {

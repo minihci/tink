@@ -53,6 +53,13 @@ func (s *planServer) GetInstancesAllProjects(api.InstanceType) ([]api.Instance, 
 
 func (s *planServer) GetStoragePoolNames() ([]string, error) { return nil, nil }
 
+// What a plan lists to find what the stack no longer declares (resolve.PlanRemoval): this server holds nothing of the kind.
+func (s *planServer) GetProfilesAllProjects() ([]api.Profile, error) { return nil, nil }
+func (s *planServer) GetImagesAllProjects() ([]api.Image, error)     { return nil, nil }
+func (s *planServer) GetNetworks() ([]api.Network, error)            { return nil, nil }
+func (s *planServer) GetNetworkACLs() ([]api.NetworkACL, error)      { return nil, nil }
+func (s *planServer) GetProjects() ([]api.Project, error)            { return nil, nil }
+
 func (s *planServer) GetProfile(name string) (*api.Profile, string, error) {
 	if name != "base" {
 		return nil, "", api.StatusErrorf(http.StatusNotFound, "not found")
@@ -108,6 +115,9 @@ func runPlan(t *testing.T, server incus.InstanceServer, resources []resolve.Reso
 	return out.String(), err
 }
 
+// noChanges is the plan's last line when apply would change nothing (its exit status is then 0).
+const noChanges = "summary: no changes\n"
+
 // The plan of a stack that exists already is what it was, plus one line about ownership: nothing else moves, and the exit status is the same.
 func TestPlanOfAnExistingStackChangesOnlyByTheOwnershipLine(t *testing.T) {
 	const before = `level 0:
@@ -129,7 +139,7 @@ level 1:
 		}
 		rest = append(rest, l)
 	}
-	if got := strings.Join(rest, ""); got != before {
+	if got := strings.Join(rest, ""); got != before+noChanges {
 		t.Errorf("plan output apart from the ownership line:\n%s\nwant:\n%s", got, before)
 	}
 	want := "ownership: 2 declared objects have no stamp (made before stamps, or by hand): instance/app, profile/base; nothing changes because of it; `tink plan apply --adopt` stamps them in one pass and restarts none\n"
@@ -139,18 +149,18 @@ level 1:
 
 	// once the objects are stamped, and carry the record of what was applied, the output is the old output, to the byte
 	out, err = runPlan(t, &planServer{stamp: "lab", resource: "own", record: true}, ownershipStack(true))
-	if err != nil || out != before {
+	if err != nil || out != before+noChanges {
 		t.Errorf("stamped here: err %v, output:\n%s", err, out)
 	}
 	// stamped here and no record yet: the levels read as before and one grouped line says the record will be written, and it is not a change
 	out, err = runPlan(t, &planServer{stamp: "lab", resource: "own"}, ownershipStack(true))
 	wantRecord := "applied record: 2 declared objects have no record of what was applied yet: instance/app, profile/base; `tink plan apply` writes it, in the same write as any change and otherwise alone, and restarts none\n"
-	if err != nil || out != before+wantRecord {
+	if err != nil || out != before+wantRecord+noChanges {
 		t.Errorf("stamped here, no record: err %v, output:\n%s", err, out)
 	}
 	// stamped by another stack: today's output (only a volume says anything), and no line
 	out, err = runPlan(t, &planServer{stamp: "other", resource: "own"}, ownershipStack(true))
-	if err != nil || out != before {
+	if err != nil || out != before+noChanges {
 		t.Errorf("stamped elsewhere: err %v, output:\n%s", err, out)
 	}
 }
@@ -177,7 +187,7 @@ level 1:
 		if err != nil {
 			t.Fatalf("%s: a stamp is never an exit status: %v", c.name, err)
 		}
-		if want := before + c.wantLine; out != want {
+		if want := before + c.wantLine + noChanges; out != want {
 			t.Errorf("%s:\n%s\nwant:\n%s", c.name, out, want)
 		}
 	}

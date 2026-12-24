@@ -273,6 +273,7 @@ func TestARemovedKeyOrDeviceIsPlannedAndAppliedAndWhatWasAddedByHandStays(t *tes
 	for _, kind := range recordedKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			f := newOwnFake()
+			f.networks["br0"] = &api.Network{Name: "br0"} // the bridge the NICs are on is not the stack's, and is there
 			before := declare(kind, map[string]string{"user.keep": "1", "user.gone": "2"}, map[string]map[string]string{"keep": nic, "gone": nic}, nil)
 			f.leftBy(before, map[string]string{"user.hand": "3"}, map[string]map[string]string{"hand": {"type": "usb"}}, nil)
 			now := declare(kind, map[string]string{"user.keep": "1"}, map[string]map[string]string{"keep": nic}, nil)
