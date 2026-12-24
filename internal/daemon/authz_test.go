@@ -9,6 +9,7 @@ import (
 
 	"github.com/minihci/tink/internal/authz"
 	"github.com/minihci/tink/internal/backuprun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/volbackup"
 )
@@ -214,5 +215,83 @@ func TestNarrowedMeansTinksScriptIsRoutedWhetherOrNotItIsCurrent(t *testing.T) {
 	delete(s.cfg, AuthzRouteKey)
 	if p, _ = PlanAuthz(opts(s)); p.Narrowed() {
 		t.Error("a script nothing routes to narrows nobody")
+	}
+}
+
+func TestWhatTheDaemonKeepsIsWhatTheComparisonWouldCompare(t *testing.T) {
+	got, err := keptOn(newDriftServer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (authz.Object{Kind: authz.KindInstance, Project: "default", Name: "web"}) {
+		t.Errorf("kept = %+v", got)
+	}
+	// every kind the comparison knows is one the rules know, by the same word
+	for _, kind := range []string{drift.KindInstance, drift.KindProfile, drift.KindStorageVolume, drift.KindNetwork, drift.KindNetworkACL} {
+		o := keptObject(drift.Object{Kind: kind, Project: "p", Pool: "pool", Name: "n"})
+		rules := authz.DaemonRules(authz.Scope{Kept: []authz.Object{o}})
+		found := false
+		for _, r := range rules {
+			found = found || (r.Entitlement == "can_edit" && !r.Prefix)
+		}
+		if !found {
+			t.Errorf("a kept %s gets no edit rule: %+v", kind, o)
+		}
+	}
+	if o := keptObject(drift.Object{Kind: drift.KindNetwork, Name: "br0"}); o.Project != "default" {
+		t.Errorf("a network is in the default project: %+v", o)
+	}
+}
+
+// refreshServer is authzServer with one helper instance on it.
+type refreshServer struct {
+	*authzServer
+	helpers []api.Instance
+}
+
+func (s refreshServer) GetInstancesAllProjects(api.InstanceType) ([]api.Instance, error) {
+	return s.helpers, nil
+}
+
+func TestAnApplyKeepsTheRulesOfANarrowedCertificateCurrentAndTouchesNoOtherServer(t *testing.T) {
+	helperInst := api.Instance{Name: "helper", Project: "tink-helper", Status: "Running", InstancePut: api.InstancePut{Config: map[string]string{helper.MarkerKey: "2"}}}
+	kept := []authz.Object{{Kind: authz.KindInstance, Project: "default", Name: "web"}}
+	scope := func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error) {
+		return authz.Scope{Kept: kept}, nil, nil
+	}
+	az := HelperAuthz{scope: scope}
+
+	// not narrowed: nothing is read past the server's config, and nothing is written
+	plain := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{}}, helpers: []api.Instance{helperInst}}
+	if changed, err := az.Refresh(plain); changed || err != nil || plain.puts != 0 {
+		t.Errorf("a server that is not narrowed is left alone: %v %v, %d writes", changed, err, plain.puts)
+	}
+	// someone else's scriptlet
+	foreign := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{AuthzScriptletKey: "def authorize(d, o, e):\n    return True\n", AuthzRouteKey: "scriptlet"}}, helpers: []api.Instance{helperInst}}
+	if changed, err := az.Refresh(foreign); changed || err != nil || foreign.puts != 0 {
+		t.Errorf("a scriptlet tink did not write is left alone: %v %v", changed, err)
+	}
+
+	// narrowed, for nothing kept yet
+	s := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{}}, helpers: []api.Instance{helperInst}}
+	kept = nil
+	if _, err := ApplyAuthz(AuthzOptions{Server: s, scope: scope}); err != nil {
+		t.Fatal(err)
+	}
+	writes := s.puts
+	if changed, err := az.Refresh(s); changed || err != nil || s.puts != writes {
+		t.Errorf("rules that are current are not written again: %v %v", changed, err)
+	}
+	// an apply made an instance: the rules name it afterwards
+	kept = []authz.Object{{Kind: authz.KindInstance, Project: "default", Name: "web"}}
+	changed, err := az.Refresh(s)
+	if !changed || err != nil || s.puts != writes+1 || !strings.Contains(s.cfg[AuthzScriptletKey], `"instance:default/web", "can_edit"`) {
+		t.Errorf("the rules are rewritten for what is kept now: %v %v\n%s", changed, err, s.cfg[AuthzScriptletKey])
+	}
+	// narrowed, and no helper to say where its status volume is: nothing is guessed
+	s.helpers = nil
+	kept = nil
+	if changed, err := az.Refresh(s); changed || err != nil || s.puts != writes+1 {
+		t.Errorf("no helper, nothing rewritten: %v %v", changed, err)
 	}
 }

@@ -45,6 +45,74 @@ func scope() Scope {
 	return Scope{
 		Status: &Volume{"lab-authz", "default", "lrstatus"},
 		Copies: []Copy{{Source: Volume{"lab-authz", "default", "lvol"}, TargetPools: []string{"vm"}}},
+		Kept: []Object{
+			{Kind: KindInstance, Project: "shop", Name: "web"},
+			{Kind: KindProfile, Project: "shop", Name: "base"},
+			{Kind: KindStorageVolume, Project: "shop", Pool: "default", Name: "data"},
+			{Kind: KindNetwork, Project: "default", Name: "shop0"},
+			{Kind: KindNetworkACL, Project: "default", Name: "shop-in"},
+		},
+	}
+}
+
+// What the daemon was asked for when it compared and put back one object of each kind and started a stopped instance, on Incus 7.8 (L-2026-12-24).
+func TestTheDaemonMayReadEverythingItComparesAndWriteOnlyWhatAStackOwns(t *testing.T) {
+	s := daemonScript(t)
+	for _, c := range [][2]string{
+		// the lists: every instance, profile, network and ACL is read, to find the ones a stack owns
+		{"instance:other/db", "can_view"},
+		{"profile:other/default", "can_view"},
+		{"network:default/incusbr0", "can_view"},
+		{"network_acl:default/someone-elses", "can_view"},
+		// the event stream that wakes a comparison
+		{"project:shop", "can_view_events"},
+		{"project:other", "can_view_events"},
+		// what a stack owns: the write, and for an instance the start and the wait for both
+		{"instance:shop/web", "can_edit"},
+		{"instance:shop/web", "can_update_state"},
+		{"project:shop", "can_view_operations"},
+		{"profile:shop/base", "can_edit"},
+		{"storage_volume:shop/default/custom/data", "can_edit"},
+		{"network:default/shop0", "can_edit"},
+		{"network_acl:default/shop-in", "can_edit"},
+	} {
+		if !decide(t, s, daemonFP, "tls", c[0], c[1]) {
+			t.Errorf("the daemon is refused %s on %s, which it was measured to need", c[1], c[0])
+		}
+	}
+	for _, c := range [][2]string{
+		// the same rights on what no stack owns
+		{"instance:other/db", "can_edit"},
+		{"instance:other/db", "can_update_state"},
+		{"instance:shop/web2", "can_edit"}, // a name that starts like an owned one
+		{"profile:other/default", "can_edit"},
+		{"profile:shop/base2", "can_edit"},
+		{"storage_volume:shop/default/custom/data2", "can_edit"},
+		{"network:default/incusbr0", "can_edit"},
+		{"network_acl:default/someone-elses", "can_edit"},
+		// and nothing but the write and the start on what one does: no shell, no files, no snapshots, no console
+		{"instance:shop/web", "can_exec"},
+		{"instance:shop/web", "can_access_files"},
+		{"instance:shop/web", "can_access_console"},
+		{"instance:shop/web", "can_manage_snapshots"},
+		{"instance:shop/web", "can_manage_backups"},
+		{"project:shop", "can_create_instances"},
+		{"project:shop", "can_edit"},
+		{"storage_volume:shop/default/custom/data", "can_manage_snapshots"},
+	} {
+		if decide(t, s, daemonFP, "tls", c[0], c[1]) {
+			t.Errorf("the daemon is allowed %s on %s", c[1], c[0])
+		}
+	}
+}
+
+func TestADaemonWithNothingToKeepHoldsNoEditRightOnAnyInstance(t *testing.T) {
+	sc := scope()
+	sc.Kept = nil
+	for _, r := range DaemonRules(sc) {
+		if r.Entitlement != "can_view" && r.Entitlement != "can_view_events" && (strings.HasPrefix(r.Object, "instance:") || strings.HasPrefix(r.Object, "profile:") || strings.HasPrefix(r.Object, "network")) {
+			t.Errorf("no stack owns anything, and the daemon may %s on %s", r.Entitlement, r.Object)
+		}
 	}
 }
 
@@ -86,10 +154,8 @@ func TestTheDaemonHasNoWayToTheHostAndNoRightOverAnythingItDoesNotTouch(t *testi
 		{"instance:lab-recon-p/dns", "can_update_state"},
 		{"instance:lab-recon-p/dns", "can_delete"},
 		{"project:lab-recon-p", "can_create_instances"},
-		// reading an instance, files in one, and watching events
-		{"instance:lab-recon-p/dns", "can_view"},
+		// files in an instance
 		{"instance:lab-recon-p/dns", "can_access_files"},
-		{"project:lab-authz", "can_view_events"},
 		{"instance:lab-recon-c/whoami", "can_access_files"},
 		{"instance:lab-recon-p/ingress", "can_access_files"},
 		// the network, projects, the server and trust

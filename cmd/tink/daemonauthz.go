@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/spf13/cobra"
 
 	"github.com/minihci/tink/internal/authz"
@@ -196,5 +197,21 @@ func printAuthzPlan(out io.Writer, p daemon.AuthzPlan, script, rules bool) {
 	}
 	if script {
 		fmt.Fprintf(out, "--- scriptlet\n%s", p.Script)
+	}
+}
+
+// keepNarrowingCurrent is the last thing an apply does: when the daemon's certificate is narrowed, its rules name each object a stack owns, so an apply
+// that created or deleted one has made them out of date, and they are rewritten here (daemon.HelperAuthz.Refresh). A server that is not narrowed is not
+// touched. A failure is a warning and not a failed apply: what was applied is applied, and the daemon will report an object it may not write as one it
+// could not put back.
+func keepNarrowingCurrent(out io.Writer, server incus.InstanceServer, az interface {
+	Refresh(incus.InstanceServer) (bool, error)
+}) {
+	changed, err := az.Refresh(server)
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "warning: the rules of the daemon's narrowed certificate could not be brought up to date with what the stacks own now (%v): `tink daemon authz apply` writes them\n", err)
+	case changed:
+		fmt.Fprintln(out, "daemon: the rules of its narrowed certificate were rewritten for what the stacks own now (`tink daemon authz plan --rules` lists them)")
 	}
 }

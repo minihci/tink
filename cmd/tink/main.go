@@ -322,6 +322,7 @@ because of them; Incus's and tink's own keys are not counted. See docs/plan-extr
 			}
 			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
 			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
+			noteDaemon(cmd.OutOrStdout(), server, time.Now(), resources)
 			fmt.Fprintln(cmd.OutOrStdout(), count.summary())
 			return count.exit()
 		},
@@ -409,6 +410,7 @@ See docs/ownership.md.`, resolve.DefaultFile),
 			noteHelper(out, server, time.Now(), resources)
 			// last, and only when everything above converged: what the stack owns and no longer declares (remove.go)
 			err = removeUndeclared(ctx, cmd, server, resources, args, err, yes, deleteData)
+			keepNarrowingCurrent(out, server, daemon.HelperAuthz{})
 			var blocked *resolve.NotConvergedError
 			if errors.As(err, &blocked) {
 				return &exitCodeError{code: exitBlocked, msg: err.Error()}

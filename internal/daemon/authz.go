@@ -10,6 +10,7 @@ import (
 
 	"github.com/minihci/tink/internal/authz"
 	"github.com/minihci/tink/internal/backuprun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/resolve"
@@ -137,13 +138,16 @@ func (p AuthzPlan) Narrowed() bool {
 
 // HelperAuthz is the narrowing as a stack declares it (`authz: narrow` on a helper, resolve.HelperAuthz): the same plan and apply as `tink daemon authz`, with
 // the daemon's choices read from the helper on the server instead of given as flags.
-type HelperAuthz struct{}
+type HelperAuthz struct {
+	// scope is AuthzOptions.scope: a test seam.
+	scope func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error)
+}
 
 var _ resolve.HelperAuthz = HelperAuthz{}
 
 // optionsFor says what the daemon h touches. Its status volume is the one its instance points at, in its own project.
-func (HelperAuthz) optionsFor(server incus.InstanceServer, h helper.Found) (AuthzOptions, error) {
-	o := AuthzOptions{Server: server}
+func (a HelperAuthz) optionsFor(server incus.InstanceServer, h helper.Found) (AuthzOptions, error) {
+	o := AuthzOptions{Server: server, scope: a.scope}
 	if h.StatusVolume != "" {
 		pool, name, err := helper.ParseStatusVolume(h.StatusVolume)
 		if err != nil {
@@ -177,6 +181,35 @@ func (a HelperAuthz) ApplyAuthz(server incus.InstanceServer, h helper.Found) err
 	return err
 }
 
+// Refresh rewrites the rules of a narrowed certificate after something changed what the daemon keeps: an apply that created an object, or deleted one. The
+// rules name each object a stack owns, so they are current only until the next object. It does nothing on a server that is not narrowed by a script of
+// tink's, and nothing when the server does not have exactly one helper to say where its status volume is. It reports whether it wrote.
+func (a HelperAuthz) Refresh(server incus.InstanceServer) (bool, error) {
+	srv, _, err := server.GetServer()
+	if err != nil {
+		return false, fmt.Errorf("reading the server config: %w", err)
+	}
+	if !authz.IsOurs(srv.Config[AuthzScriptletKey]) || srv.Config[AuthzRouteKey] != authzRoute {
+		return false, nil
+	}
+	found, err := helper.Find(server)
+	if err != nil {
+		return false, err
+	}
+	if len(found) != 1 {
+		return false, nil
+	}
+	o, err := a.optionsFor(server, found[0])
+	if err != nil {
+		return false, err
+	}
+	p, err := ApplyAuthz(o)
+	if err != nil {
+		return false, err
+	}
+	return !p.UpToDate, nil
+}
+
 // RemoveAuthz takes the narrow identity away: the route and the script, in one write. It only removes a script tink generated; a route to a script that is
 // not tink's is left, with an error that says so. It reports whether anything was removed.
 func RemoveAuthz(server incus.InstanceServer) (bool, error) {
@@ -202,11 +235,18 @@ func RemoveAuthz(server incus.InstanceServer) (bool, error) {
 	return true, incusapi.MergeServerConfig(server, nil, unset)
 }
 
-// scopeFromServer reads what the daemon touches: the volumes that carry a copy policy and the pools their restore points land in.
+// scopeFromServer reads what the daemon touches: the objects it keeps as applied, the volumes that carry a copy policy and the pools their restore
+// points land in.
 // A policy that cannot be read is not covered; it is said in the notes, because a copy that is refused later is a failure nobody asked for.
 func scopeFromServer(server incus.InstanceServer, o AuthzOptions) (authz.Scope, []string, error) {
 	sc := authz.Scope{Status: o.Status}
 	var notes []string
+
+	kept, err := keptOn(drift.Incus{Connect: func() (incus.InstanceServer, error) { return server, nil }})
+	if err != nil {
+		return sc, nil, fmt.Errorf("reading what the stacks own: %w", err)
+	}
+	sc.Kept = kept
 
 	items, problems, err := backuprun.Discover(backuprun.ServerEngine{Server: server})
 	if err != nil {
@@ -223,6 +263,30 @@ func scopeFromServer(server incus.InstanceServer, o AuthzOptions) (authz.Scope, 
 	}
 	sort.Strings(notes)
 	return sc, notes, nil
+}
+
+// keptOn reads what the daemon keeps as applied: the objects a stack owns that carry an applied record, which is exactly what its comparison compares
+// (drift.Owned).
+func keptOn(s drift.Server) ([]authz.Object, error) {
+	owned, err := drift.Owned(s)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]authz.Object, len(owned))
+	for i, o := range owned {
+		out[i] = keptObject(o)
+	}
+	return out, nil
+}
+
+// keptObject names an object of the comparison as the rules name it. A network and a network ACL are the default project's: the comparison reads no
+// others.
+func keptObject(o drift.Object) authz.Object {
+	project := o.Project
+	if project == "" {
+		project = api.ProjectDefaultName
+	}
+	return authz.Object{Kind: o.Kind, Project: project, Pool: o.Pool, Name: o.Name}
 }
 
 // copiesOf turns the volumes with a copy policy into what the daemon is asked for on this server: the volume itself, and the pools of this server that its

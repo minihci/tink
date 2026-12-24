@@ -25,6 +25,9 @@ type planServer struct {
 	record bool
 }
 
+// GetServer is a server with no authorization scriptlet: an apply ends by asking, and has no rules of a narrowed certificate to keep current here.
+func (s *planServer) GetServer() (*api.Server, string, error) { return &api.Server{}, "", nil }
+
 func appliedText(config map[string]string, profiles []string) string {
 	in := applied.Input{Config: config, Profiles: profiles, Withhold: func(string) bool { return false }}
 	if profiles != nil { // the instance: its record says how it is declared to run

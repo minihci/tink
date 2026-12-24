@@ -60,6 +60,19 @@ func addressOf(r Resource) string {
 	return ownership.Address(string(r.Kind), r.Project, r.Pool, name)
 }
 
+// Addresses are the addresses of the objects the resources declare, of the kinds that carry an applied record (an instance, a profile, a storage volume,
+// a network, a network ACL): what the daemon's status document calls each one, so a reader can pick this stack's out of it.
+func Addresses(resources []Resource) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range resources {
+		switch r.Kind {
+		case KindInstance, KindProfile, KindStorageVolume, KindNetwork, KindNetworkACL:
+			out[addressOf(r)] = true
+		}
+	}
+	return out
+}
+
 // observed records the config (an image's properties) a plan read from the live object, so that planKind can say whose the object is once the kind has
 // decided everything else. Every kind's plan calls it where it has the live object in hand.
 func observed(p PlannedResource, config map[string]string) PlannedResource {

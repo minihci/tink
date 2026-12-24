@@ -176,6 +176,23 @@ func (c *Corrector) Pass(ctx context.Context) []observe.Result {
 	return append(results, observe.Result{What: observe.WhatDeclared, State: observe.Converged})
 }
 
+// Owned lists the objects a pass compares: the ones a stack owns, by both stamps, that carry an applied record. It is what the daemon needs a right to
+// write, and nothing else on the server is.
+func Owned(s Server) ([]Object, error) {
+	c := &Corrector{Server: s}
+	objects, err := c.list()
+	if err != nil {
+		return nil, err
+	}
+	var out []Object
+	for _, o := range objects {
+		if _, ok := ownRecord(o.Config, o.Address()); ok {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
 // ownRecord returns the text of the applied record on an object that a stack owns: it carries an owner stamp, a resource stamp that names the object
 // itself, and a record. A copy carries the stamps and the record of what it was copied from, an object made before the resource stamp has none, and
 // what nobody stamped is not tink's: none of them is compared.

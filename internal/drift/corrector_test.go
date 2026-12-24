@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -786,5 +787,38 @@ func TestOneMoreThingThatDiffersStartsTheGracePeriodAgain(t *testing.T) {
 	c.Pass(context.Background())
 	if len(f.writes) != 1 || inst.Config["limits.cpu"] != "2" || len(inst.Profiles) != 1 {
 		t.Errorf("then both are put back in one write: %v %+v", f.writes, inst.InstancePut)
+	}
+}
+
+func TestOwnedIsWhatAPassWouldCompareAndNothingElse(t *testing.T) {
+	f := newFake()
+	f.web("Running", nil)
+	// a copy made with incus copy: the stamps and the record of the original
+	cp := *f.instances["default/web"]
+	cp.Name = "web-copy"
+	f.instances["default/web-copy"] = &cp
+	f.instances["default/by-hand"] = &api.Instance{Name: "by-hand", Project: "default", InstancePut: api.InstancePut{Config: map[string]string{"limits.cpu": "1"}}}
+	// owned, and made before there was a record
+	f.instances["default/old"] = &api.Instance{Name: "old", Project: "default", InstancePut: api.InstancePut{Config: map[string]string{
+		ownership.Key: "lab", ownership.ResourceKey: "instance/default/old"}}}
+	f.volumes["default/fast/data"] = &Volume{Pool: "fast", StorageVolume: api.StorageVolume{Name: "data", Project: "default", StorageVolumePut: api.StorageVolumePut{
+		Config: stamped("storage-volume/default/fast/data", applied.Input{}, nil)}}}
+	f.networks["br0"] = &api.Network{Name: "br0", NetworkPut: api.NetworkPut{Config: stamped("network/br0", applied.Input{}, nil)}}
+
+	got, err := Owned(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, o := range got {
+		names = append(names, o.Address())
+	}
+	sort.Strings(names)
+	want := []string{"instance/default/web", "network/br0", "storage-volume/default/fast/data"}
+	if strings.Join(names, " ") != strings.Join(want, " ") {
+		t.Errorf("owned = %v, want %v", names, want)
+	}
+	if len(f.writes) != 0 {
+		t.Errorf("listing wrote: %v", f.writes)
 	}
 }
