@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/minihci/tink/internal/alert"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/observe"
 )
@@ -196,6 +197,26 @@ func TestStatusPrintsTheAlertsLine(t *testing.T) {
 		printHelperDetails(&out, helper.Report{Found: alertsHelper, Status: &st}, now)
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("want %q in:\n%s", want, out.String())
+		}
+	}
+}
+
+// The daemon's notifier takes "the daemon gave up" as a last word, so a person is told when an instance is no longer being started, and takes no
+// other reason as one.
+func TestTheDaemonsNotifierSaysWhenStartingIsGivenUp(t *testing.T) {
+	n := daemonNotifier("alerts.json")
+	if n.Path != "alerts.json" || n.Final == nil {
+		t.Fatalf("notifier = %+v", n)
+	}
+	rec := func(reason string) observe.Record {
+		return observe.Record{What: "declared", Resource: "instance/default/web", State: observe.Failing, Reason: reason}
+	}
+	if !n.Final(rec(drift.ReasonGaveUp)) {
+		t.Errorf("%q is not final", drift.ReasonGaveUp)
+	}
+	for _, reason := range []string{drift.ReasonStartFailed, drift.ReasonWriteFailed, drift.ReasonStillDiffers, drift.ReasonRunning, ""} {
+		if n.Final(rec(reason)) {
+			t.Errorf("%q is final", reason)
 		}
 	}
 }

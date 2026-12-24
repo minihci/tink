@@ -1,5 +1,7 @@
 package drift
 
+import "github.com/minihci/tink/internal/observe"
+
 // The reasons a state of this package carries. Each is a fixed phrase, written once, here: it never holds a name, a value or an error text, so it can
 // go into the status document and into a message that leaves the server.
 const (
@@ -27,6 +29,10 @@ const (
 	// Skipped: left alone on purpose.
 	ReasonWorking = "tink is working on it"
 )
+
+// GaveUp reports that a state says the daemon has stopped trying: its last word on the object until something about it changes. It is what the
+// alerts take as worth one more message about a problem that was already said (alert.Notifier.Final).
+func GaveUp(r observe.Record) bool { return r.State == observe.Failing && r.Reason == ReasonGaveUp }
 
 // blockedOrder is the order in which a blocked object's reasons are preferred when it has several: one state has one reason.
 var blockedOrder = []string{ReasonRunning, ReasonNeedsRestart, ReasonInUse, ReasonNameOnly}

@@ -25,7 +25,8 @@ import (
 )
 
 // Problems are the states that somebody should hear about (observe.Record.Problem), in the order given. Two looks' problems are the same one when their
-// names are (Record.Name): a reason or a state that changes is not a new problem.
+// names are (Record.Name): a reason or a state that changes is not a new problem. The one change of reason that is said is the daemon's last word
+// (Notifier.Final).
 func Problems(states []observe.Record) []observe.Record {
 	var out []observe.Record
 	for _, s := range states {
@@ -36,18 +37,22 @@ func Problems(states []observe.Record) []observe.Record {
 	return out
 }
 
-// Message is the text sent for one look: what is newly wrong, each with its state and reason, and what is right again.
-func Message(server string, began, recovered []observe.Record) string {
+// Message is the text sent for one look: what is newly wrong and what the daemon has given up on, each with its state and reason, and what is right
+// again.
+func Message(server string, began, givenUp, recovered []observe.Record) string {
 	var head []string
 	if n := len(began); n > 0 {
 		head = append(head, fmt.Sprintf("%d new %s", n, plural(n, "problem")))
+	}
+	if n := len(givenUp); n > 0 {
+		head = append(head, fmt.Sprintf("%d given up", n))
 	}
 	if n := len(recovered); n > 0 {
 		head = append(head, fmt.Sprintf("%d recovered", n))
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "tink%s: %s", on(server), strings.Join(head, ", "))
-	for _, p := range began {
+	for _, p := range append(append([]observe.Record(nil), began...), givenUp...) {
 		fmt.Fprintf(&b, "\n%s: %s", p.State, p.Name())
 		if p.Reason != "" {
 			fmt.Fprintf(&b, ": %s", p.Reason)
@@ -102,6 +107,10 @@ type Notifier struct {
 	Logf func(format string, args ...any)
 	// Client makes the requests; nil is a client with a short timeout.
 	Client *http.Client
+	// Final says that a problem's reason is the daemon's last word on it: it has stopped trying, and nothing more will be said until the problem is
+	// gone. A problem that stands and whose reason becomes final is said once more ("given up"), because the message a person got first said the
+	// daemon tries again. No other change of reason is a message. Nil means no reason is final.
+	Final func(observe.Record) bool
 
 	mu       sync.Mutex
 	standing map[string]observe.Record // what has been said (or was seeded) and has not recovered
@@ -165,13 +174,13 @@ func (n *Notifier) Observe(states []observe.Record, passed func(what string) boo
 		n.logf("alerts: the alerts file can be used again")
 	}
 
-	began, recovered := n.diff(states, passed)
+	began, givenUp, recovered := n.diff(states, passed)
 	switch {
 	case cfg.Webhook == "":
 		// nowhere to send: what happened is still remembered as said, so that an address set later is not sent old news
 		n.pending, n.failing = nil, false
-	case len(began)+len(recovered) > 0:
-		n.pending = append(n.pending, Message(cfg.Name, began, recovered))
+	case len(began)+len(givenUp)+len(recovered) > 0:
+		n.pending = append(n.pending, Message(cfg.Name, began, givenUp, recovered))
 		if len(n.pending) > maxPending {
 			n.pending = n.pending[len(n.pending)-maxPending:]
 		}
@@ -201,8 +210,9 @@ func (n *Notifier) Observe(states []observe.Record, passed func(what string) boo
 	}
 }
 
-// diff compares this look's problems with what stands, and brings what stands up to date.
-func (n *Notifier) diff(states []observe.Record, passed func(string) bool) (began, recovered []observe.Record) {
+// diff compares this look's problems with what stands, and brings what stands up to date. givenUp are the problems that stood, still stand, and whose
+// reason has become final since the last look.
+func (n *Notifier) diff(states []observe.Record, passed func(string) bool) (began, givenUp, recovered []observe.Record) {
 	if n.standing == nil {
 		n.standing = map[string]observe.Record{}
 	}
@@ -210,8 +220,10 @@ func (n *Notifier) diff(states []observe.Record, passed func(string) bool) (bega
 	for _, p := range Problems(states) {
 		name := p.Name()
 		now[name] = true
-		if _, known := n.standing[name]; !known {
+		if before, known := n.standing[name]; !known {
 			began = append(began, p)
+		} else if n.Final != nil && n.Final(p) && !n.Final(before) {
+			givenUp = append(givenUp, p)
 		}
 		n.standing[name] = p
 	}
@@ -222,7 +234,7 @@ func (n *Notifier) diff(states []observe.Record, passed func(string) bool) (bega
 		}
 	}
 	sort.Slice(recovered, func(i, j int) bool { return recovered[i].Name() < recovered[j].Name() })
-	return began, recovered
+	return began, givenUp, recovered
 }
 
 // send delivers the waiting messages, oldest first, and stops at the first that fails. The log gets one line when delivery starts failing and one when

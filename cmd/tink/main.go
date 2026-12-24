@@ -615,7 +615,7 @@ its own host.`,
 					alertsFile = defaultAlertsFile()
 				}
 				if alertsFile != "" {
-					ro.Status.Alerts = &alert.Notifier{Path: alertsFile}
+					ro.Status.Alerts = daemonNotifier(alertsFile)
 				}
 				// this process is the helper: a missing remote is fixed from outside it, not with a CLI that is not in the container
 				incusapi.SetRemoteAdvice("this is the tink helper, which has no incus CLI: from a machine that manages the host, make a trust token on that server (`incus config trust add helper -q`) and run `tink helper remote add %s --token-file -`")

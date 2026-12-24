@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/minihci/tink/internal/alert"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/incusconf"
@@ -345,4 +346,10 @@ func pluralWord(n int, word string) string {
 		return word
 	}
 	return word + "s"
+}
+
+// daemonNotifier is the notifier `tink daemon run` gives its status loop. A problem is one message however its reason changes, with one exception: the
+// reason that says the daemon has stopped trying to start an instance (drift.GaveUp) is said once more, because the first message said it tries again.
+func daemonNotifier(path string) *alert.Notifier {
+	return &alert.Notifier{Path: path, Final: drift.GaveUp}
 }

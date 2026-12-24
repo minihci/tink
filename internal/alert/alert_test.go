@@ -369,3 +369,89 @@ func TestSendErrorsNeverQuoteTheAddress(t *testing.T) {
 		t.Errorf("the error wraps the client's own, which quotes the address: %v", err)
 	}
 }
+
+var (
+	portTrying = rec("declared", "instance/default/port", "", observe.Failing, "it did not start; the daemon tries again")
+	portGaveUp = rec("declared", "instance/default/port", "", observe.Failing, "it did not start in five attempts; the daemon gave up")
+)
+
+func gaveUp(r observe.Record) bool { return strings.HasSuffix(r.Reason, "the daemon gave up") }
+
+// A problem whose reason becomes the daemon's last word on it (it has stopped trying) is said once more, so that a person who waits is told. Any other
+// change of reason is still not a message, and the last word is said once, however long it stands.
+func TestOneMessageWhenTheDaemonGivesUp(t *testing.T) {
+	r := newReceiver(t)
+	n, now, _ := notifier(t, r, Config{Webhook: "token-in-path"})
+	n.Final = gaveUp
+
+	n.Observe([]observe.Record{portTrying}, all, *now)
+	if got := r.got(); len(got) != 1 || !strings.Contains(got[0], "1 new problem") {
+		t.Fatalf("messages = %q", got)
+	}
+	// another reason that is not the last word: nothing
+	other := portTrying
+	other.Reason = "it was put back and still differs"
+	n.Observe([]observe.Record{other}, all, *now)
+	n.Observe([]observe.Record{portTrying}, all, *now)
+	if got := r.got(); len(got) != 1 {
+		t.Fatalf("a changed reason was a message: %q", got)
+	}
+
+	n.Observe([]observe.Record{portGaveUp}, all, *now)
+	got := r.got()
+	if len(got) != 2 {
+		t.Fatalf("no message when the daemon gave up: %q", got)
+	}
+	if want := "tink on lab: 1 given up\nfailing: declared/instance/default/port: it did not start in five attempts; the daemon gave up"; got[1] != want {
+		t.Errorf("the message:\n got %q\nwant %q", got[1], want)
+	}
+	for i := 0; i < 5; i++ {
+		*now = now.Add(time.Minute)
+		n.Observe([]observe.Record{portGaveUp}, all, *now)
+	}
+	if got := r.got(); len(got) != 2 {
+		t.Fatalf("the last word was said again: %q", got)
+	}
+
+	n.Observe(nil, all, *now)
+	if got := r.got(); len(got) != 3 || !strings.Contains(got[2], "1 recovered") {
+		t.Fatalf("messages = %q", got)
+	}
+}
+
+// A problem that is first seen with the last word already is one message, the new problem. One that stood with it before a restart is none. And
+// after the daemon tried again (its reason went back), giving up again is said again.
+func TestGivingUpIsNotSaidTwiceForOneGivingUp(t *testing.T) {
+	r := newReceiver(t)
+	n, now, _ := notifier(t, r, Config{Webhook: "token-in-path"})
+	n.Final = gaveUp
+	n.Observe([]observe.Record{portGaveUp}, all, *now)
+	if got := r.got(); len(got) != 1 || !strings.Contains(got[0], "1 new problem") || strings.Contains(got[0], "given up") {
+		t.Fatalf("first seen as given up: %q", got)
+	}
+
+	r2 := newReceiver(t)
+	n2, now2, _ := notifier(t, r2, Config{Webhook: "token-in-path"})
+	n2.Final = gaveUp
+	n2.Seed([]observe.Record{portGaveUp})
+	n2.Observe([]observe.Record{portGaveUp}, all, *now2)
+	if got := r2.got(); len(got) != 0 {
+		t.Fatalf("said again after a restart: %q", got)
+	}
+	n2.Observe([]observe.Record{portTrying}, all, *now2) // the new daemon tries again: not a message
+	n2.Observe([]observe.Record{portGaveUp}, all, *now2) // and gives up again: one
+	if got := r2.got(); len(got) != 1 || !strings.Contains(got[0], "1 given up") {
+		t.Fatalf("after trying again: %q", got)
+	}
+}
+
+// With no Final, no reason is a last word: the rule is as before.
+func TestWithoutFinalAChangedReasonIsNeverAMessage(t *testing.T) {
+	r := newReceiver(t)
+	n, now, _ := notifier(t, r, Config{Webhook: "token-in-path"})
+	n.Observe([]observe.Record{portTrying}, all, *now)
+	n.Observe([]observe.Record{portGaveUp}, all, *now)
+	if got := r.got(); len(got) != 1 {
+		t.Fatalf("messages = %q", got)
+	}
+}

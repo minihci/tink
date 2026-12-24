@@ -25,6 +25,7 @@ One rule decides, and it is the rule that makes `tink helper status` say **degra
 | a copy has failed since its last success | `failing: backup/VOLUME -> TARGET` |
 | a volume with a copy policy is not copied (a policy the helper cannot read, a pool it cannot list) | `skipped: backup/VOLUME` |
 | a declared object differs and the daemon cannot put it back, or an instance does not start ([drift.md](drift.md)) | `blocked:` or `failing: declared/KIND/...` |
+| the daemon gives up starting an instance it had said it was trying to start (after five attempts) | `1 given up`, and `failing: declared/instance/...` with the reason that says so |
 | any of those is right again | `recovered: ...` |
 
 An object that only **differs** (`drifted`: the daemon is waiting out its two minutes, is paused, was told to report only, or the resource says
@@ -43,6 +44,15 @@ recovered: backup/notes-data -> nas
   value, an error text from Incus or the content of anything.
 - Everything that changed in one look (ten seconds) is **one** message.
 - A problem that stands is said once. A reason that changes, or `blocked` that becomes `failing`, is not a new problem.
+- One change of reason is said, once: the daemon's last word. When an instance does not start, the first message says `the daemon tries again`.
+  After five attempts it stops trying, and a second message says so, so that nobody waits for a start that will not come:
+
+  ```
+  tink on homelab: 1 given up
+  failing: declared/instance/default/web: it did not start or did not stay up in five attempts; the daemon gave up
+  ```
+
+  An instance that is first seen when the daemon has already given up is one message, the new problem.
 - With `--format text` (the default) the message is the body of a `POST`, as `text/plain`, which is what ntfy and similar services take. With
   `--format json` the body is `{"text": "..."}`, which the incoming webhooks of chat services take.
 
@@ -99,7 +109,8 @@ The status document says only this much about alerts (`alerts`: `webhook` and `h
 **A restart.** The daemon keeps what it has said in memory, and starts from its own stored status document: what was a problem there is taken as
 said, so a restart or an upgrade does not send every standing problem again, and its recovery is still sent. Messages that were waiting when the
 daemon stopped are lost with it; the document says one was waiting, so the daemon that starts takes nothing as said and sends what still stands
-(twice is better than never). A recovery that was waiting is not sent.
+(twice is better than never). A recovery that was waiting is not sent. A daemon that starts counts an instance's start attempts from the
+beginning ([drift.md](drift.md)), so when it gives up again, that is said again.
 
 ## What it does not do
 
