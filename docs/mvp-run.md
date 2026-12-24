@@ -1,8 +1,8 @@
 # Build the tink MVP
 
-You are building the tink MVP from start to finish, on your own. The owner is Morgan (they/them). They will not be watching, and they will read your report at the end.
+You are building the tink MVP, one step at a time. The owner is Morgan (they/them). A reviewer, another Claude session working for the owner, starts you on each step, checks the result and starts the next one. Nobody is watching while you work.
 
-**The goal:** steps 1 to 6 of the approved design are built, tested, run live on the lab server, and merged into the `mvp` branch, with one pull request open from `mvp` to `main`.
+**The goal of the whole run:** steps 1 to 6 of the approved design are built, tested, run live on the lab server, and merged into the `mvp` branch, with one pull request open from `mvp` to `main`.
 
 Read these first, in this order:
 
@@ -12,17 +12,19 @@ Read these first, in this order:
 
 If they disagree, this document wins, then the design, then `CLAUDE.md`, then the issues and the other docs. Many issues and docs predate the design. In particular, any text saying tink never deletes is out of date.
 
-## Finish the whole job
+## Finish the whole step
 
-Keep going until every step is done. A finished step is not a stopping point: start the next one. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice on the issue, and carry on.
+You are told which step to do. Do all of it, including its live checks and docs, then report and stop. Do not start the next step. A merged pull request is not a stopping point if the step has more to do. When something fails, find the cause and fix it. When the design leaves a detail open, choose the simplest thing that meets it, record the choice on the issue, and carry on.
 
-If one item is truly stuck after real attempts, write down what you tried, move to the next item that does not depend on it, and come back to it at the end.
+If one item is truly stuck after real attempts, write down what you tried, move to the next item in the step that does not depend on it, and come back to it at the end.
 
-Stop and wait for the owner only if:
+Stop before the step is finished only if:
 
 - the design cannot work as written and the fix would change what the owner was promised;
 - you need access or a credential you do not have;
 - the only way forward is something listed under "Needs the owner".
+
+Then say exactly what you need. The reviewer answers what the design already covers and takes the rest to the owner.
 
 ## What you may do without asking
 
@@ -56,7 +58,7 @@ This repository is public. Follow "Public text" and "This repository is public" 
 
 ## The work
 
-Do the steps in order. Use as many pull requests per step as keeps each one easy to review. For each: write a failing test first where there is behaviour to test, run the CI commands from `CLAUDE.md`, update the docs it affects, and run it live where the design's "Done when" covers it.
+Use as many pull requests per step as keeps each one easy to review. For each: write a failing test first where there is behaviour to test, run the CI commands from `CLAUDE.md`, update the docs it affects, and run it live where the design's "Done when" covers it.
 
 ### Step 1: remove what is out of scope
 
@@ -109,7 +111,7 @@ Design section 6. The webhook and heartbeat addresses may contain tokens. Keep t
 
 **Done when:** "Done when" 6 and 7 pass live, stopping the daemon stops the heartbeat, and an upgrade to a binary that will not start leaves the old helper running.
 
-### Then finish
+### Step 7: finish
 
 1. Run all seven "Done when" checks again, on a freshly emptied lab, with one build from the tip of `mvp`.
 2. Read the README as someone new to the project, and fix what is wrong or missing.
@@ -117,22 +119,22 @@ Design section 6. The webhook and heartbeat addresses may contain tokens. Keep t
 4. Update the status page, #218.
 5. Open one pull request from `mvp` to `main`. Do not merge it.
 
-Step 7 of the design, adopting the owner's apps, happens later with the owner.
+The design's own step 7, adopting the owner's apps, happens later with the owner and is not part of this run.
 
 ## Keeping track
 
-Your context may be summarized during the run, so keep the record on GitHub. After each merge, comment on that step's issue: what was merged, what you ran live and its result, choices you made, and what is next. If you are resuming, read the parent issue, its sub-issues and `git log mvp` first, and continue from there.
+Each step may run in a new session, so keep the record on GitHub. After each merge, comment on that step's issue: what was merged, what you ran live and its result, choices you made, and what is next. At the start of a step, read the parent issue, its sub-issues and `git log mvp` first, and continue from there.
 
 Do the work yourself instead of handing it to subagents. Each one starts with none of your context.
 
-## The final report
+## The report
 
-Write it for someone who has not followed the work, in plain sentences without code blocks, because the owner may listen to it. Lead with whether the MVP is finished. Then say:
+End every step with one, for a reader who has not followed the work, in plain sentences. Lead with whether the step is finished. Then say:
 
 - what tink can do now that it could not before;
-- each "Done when" check and whether it passed live;
+- each "Done when" check for the step, whether it passed live, and the commands that show it, so the reviewer can run them again;
 - anything unfinished, skipped or tested only with fakes;
 - choices you made that the owner might want to change;
-- what the owner should do next.
+- anything the next step needs to know.
 
 Report a check as passed only if you ran it and saw it pass.
