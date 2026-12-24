@@ -1,1 +1,1 @@
-note: top-level networks is not made: the stack's apps share the one bridge tink derives (network: own). Only `internal: true` is read, and it becomes the stack's egress
+note: top-level networks is not made: the instances join the network of the profile they use. Declare a kind: network (and a kind: network-acl) and give the instances a NIC on it if the app needs a bridge of its own

@@ -1,9 +1,12 @@
 # `tink export`: from live objects back to a stack file
 
 `tink plan` and `tink plan apply` take a YAML stack to live Incus objects. `tink export` goes the other way: it reads live instances (with
-the project and storage volumes they use) and writes the stack YAML that describes them. It is the step that follows
-[`tink run`](../internal/dockerrun/DESIGN.md): `run` is the quick way to find a stack's shape without knowing Incus's device vocabulary, and the
-file `export` writes is what you keep and apply from then on.
+the project and storage volumes they use) and writes the stack YAML that describes them. It is for instances that exist and have no file:
+ones made by hand with `incus`, or with `tink run --no-file`.
+
+[`tink run`](docker-to-tink.md#the-file-it-leaves) writes its own file with this same code, so there is one way to turn an instance into a file. It
+asks for three things `export` does not do by default (`resolve.ExportOptions`): a `kind: stack` document first, named for the app; no document for
+the project; and its own header. It also takes back, by name, the secret values the file leaves out, to apply the file it has just written.
 
 ```
 tink export [--project P] [--offline] [--no-pin] INSTANCE...        # YAML on stdout, notes and the check on stderr
@@ -28,8 +31,7 @@ An Incus instance carries about twenty-five config keys for every one a person s
 | `user.tink.intent.stack` and `user.tink.intent.resource` (the ownership stamps, on the project, a volume or the instance) | never written, for any kind: they say which stack made the object and what it was made for, which a stack does not declare, and `validate` refuses them in `config:` ([ownership.md](ownership.md)) |
 | `user.tink.outcome.run.command` | not config: written as a `# created by:` comment |
 | every other key under `user.tink.intent.` or `user.tink.outcome.` (an exec's `trigger-hash`, the helper's marker, status and pointer keys, a volume's copy and verification stamps) | never written, for any kind: they record what tink derived or what ran on this server, which no stack declares ([glossary](glossary.md#key-classes)) |
-| the facts (`user.tink.role`, `user.tink.leg.<nic>`, `user.tink.offer.<name>.*`, `user.tink.dns.zone`) | kept: a person set them |
-| `user.tink.intent.publish.<name>` (a stamp of a `kind: publish`) | not config: written as a `kind: publish` document (`name`, `instance`, `offer`, `allow`) after the instances, because `plan` derives the stamps back from it and removes any it does not derive. A stamp that cannot be read is left out with a note, and the export then does not verify |
+| any other `user.*` key, under `user.tink.` or not | kept: a person set it |
 | a custom volume an instance's disk device attaches | a `kind: storage-volume`, in the same project and pool |
 | a volume's other config (`initial.uid`, `size`...) | the volume's `config:` ([resolver-architecture.md](resolver-architecture.md#update-2026-10-09-a-volumes-own-settings)); tink's own keys and `volatile.*` stay out |
 | a volume's `snapshots.schedule` / `snapshots.expiry` | a `backup: {snapshots: ...}` block |
@@ -51,6 +53,11 @@ with the same comparison `plan` uses, against the fingerprint the instance was b
   `plan` on the file reports it as drift.
 - **cannot be checked** (offline, registry down): written as recorded, with a note.
 - **not an OCI instance** (a VM from an image alias): `image:` is left for you to fill in, with a comment.
+- **no remote for its registry**: `image:` is left for you to fill in, and the comment names the registry and the command that adds a remote for it.
+
+Which remote the reference belongs to is read from the registry host the image records (`image.description`), matched against the client
+configuration's OCI remotes. `docker.io` is `docker-oci` wherever the configuration points that remote (a mirror), the same answer the reference
+gets on the way in ([remote.md](remote.md)). On fakes only: no mirror was at hand to run it against.
 
 ### Secrets
 

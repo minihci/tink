@@ -3,16 +3,9 @@
 *.test
 *.out
 
-# configs/ mixes committed templates with host-owned secrets and
-# per-deployment values, same as incus-host did before this moved here --
-# never commit these (configs/authelia/configuration.yml is deliberately
-# NOT here: it has no secrets or per-host literals, see the comment at
-# its top)
+# The configs/ directory was removed with app publishing (docs/removals/publishing.md). An old checkout may still hold these private files in it
+# (host-owned secrets and per-deployment values), so the rules stay: never commit them.
 configs/deploy.env
 configs/*.env
-!configs/*.env.example
 configs/secrets/
 configs/authelia/users_database.yml
-
-# the herd test's rendered copy of its site (corpus/site/herd.sh)
-corpus/site/.rendered/

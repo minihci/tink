@@ -62,7 +62,7 @@ config:
   boot.autostart: "true"
   boot.autorestart: "true"
   limits.memory: 128MiB
-  user.tink.role: identity
+  user.purpose: identity
 devices:
   eth0:
     type: nic
@@ -83,7 +83,7 @@ config:
   boot.autostart: "true"
   boot.autorestart: "true"
   limits.memory: 128MiB
-  user.tink.role: sso
+  user.purpose: sso
 devices:
   eth0:
     type: nic
@@ -104,7 +104,7 @@ config:
   boot.autostart: "true"
   boot.autorestart: "true"
   limits.memory: 64MiB
-  user.tink.role: dns
+  user.purpose: dns
 devices:
   eth0:
     type: nic
@@ -120,7 +120,7 @@ config:
   boot.autostart: "true"
   boot.autorestart: "true"
   limits.memory: 256MiB
-  user.tink.role: ingress
+  user.purpose: ingress
 devices:
   eth0:
     type: nic
@@ -136,7 +136,7 @@ config:
   boot.autostart: "true"
   boot.autorestart: "true"
   limits.memory: 128MiB
-  user.tink.role: mesh
+  user.purpose: mesh
 devices:
   eth0:
     type: nic

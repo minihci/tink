@@ -40,7 +40,7 @@ func (f *ownFake) writes() int {
 
 func allKinds() []Kind {
 	return []Kind{KindProject, KindNetwork, KindNetworkACL, KindProfile, KindStorageVolume, KindInstance, KindFile, KindIncus, KindImage, KindExec,
-		KindBackupTarget, KindStack, KindHelper, KindPublish}
+		KindBackupTarget, KindStack, KindHelper}
 }
 
 func TestTheAddressOfEachDeclaredKind(t *testing.T) {
@@ -157,7 +157,7 @@ func TestAnOrdinaryApplyPutsAMissingResourceStampInTheWriteOfARealChange(t *test
 			r := f.seed(kind, unbound)
 			r.Config = map[string]string{"user.note": "new"} // the object carries "x" (nothing, for an ACL)
 			if kind == KindNetwork {
-				r.AllowDisruption = true
+				r.Disruptive = true
 			}
 			out, err := applyOne(f, r, ownOpts("lab"), func(string, ...any) {})
 			if err != nil || out != outChanged {

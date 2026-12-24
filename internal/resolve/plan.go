@@ -26,7 +26,7 @@ const (
 	ActionNone Action = iota
 	ActionCreate
 	ActionUpdate
-	// ActionRebuild: image drift on an on_image_change: rebuild instance.
+	// ActionRebuild: image drift on an update: rebuild instance.
 	ActionRebuild
 	// ActionBlocked: differences exist that apply will deliberately not fix.
 	ActionBlocked
@@ -37,8 +37,7 @@ const (
 )
 
 // PlannedResource is one resource's computed action, with human-readable
-// changes for preview -- the same idea as tink deploy's own dry-run
-// output, generalized across resource kinds.
+// changes for preview.
 type PlannedResource struct {
 	Resource Resource
 	Action   Action
@@ -154,7 +153,12 @@ func planKind(server incus.InstanceServer, r Resource, opts PlanOptions) (Planne
 	if err != nil {
 		return p, err
 	}
-	return p.withOwnership(opts.stack), nil
+	p = p.withOwnership(opts.stack)
+	if r.HealNone != "" {
+		// the reason is a person's text, shown here and kept in the applied record; it never reaches the daemon's status document
+		p.Findings = append(p.Findings, finding.Notef(reasonHealNone, "", "the daemon reports drift on this and does not correct it (heal: none: %s)", r.HealNone))
+	}
+	return p, nil
 }
 
 func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (PlannedResource, error) {
@@ -194,6 +198,7 @@ func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 			return p, err
 		}
 		p.Findings = append(p.Findings, aclReferenceWarnings(s, r, opts.acls)...)
+		p = withNetworkReferences(s, r, opts.networks, p)
 		return withOtherExtras(s, r, venv, opts, p, nil)
 	case KindStorageVolume:
 		p, err := planStorageVolume(s, r, venv)
@@ -211,7 +216,7 @@ func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 		p.Findings = append(p.Findings, opts.listenerWarnings[r.Name]...)
 		p.Findings = append(p.Findings, rootDiskWarnings(s, r, opts.profiles)...)
 		p.Findings = append(p.Findings, aclReferenceWarnings(s, r, opts.acls)...)
-		return p, nil
+		return withNetworkReferences(s, r, opts.networks, p), nil
 	case KindFile:
 		return planPlacedFile(s, r)
 	case KindIncus:

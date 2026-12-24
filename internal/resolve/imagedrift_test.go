@@ -25,6 +25,7 @@ var (
 
 type probe struct {
 	fp       string
+	earlier  string // what a server before 7.7 derived for the same image, when the case is about that
 	err      error
 	calls    int
 	alias    map[string]string
@@ -41,9 +42,15 @@ func (p *probe) imageProbe() imageProbe {
 			v, ok := p.alias[a]
 			return v, ok, nil
 		},
-		registryFP: func(remote, ref string) (string, error) {
+		registryFP: func(remote, ref string) ([]string, error) {
 			p.calls++
-			return p.fp, p.err
+			if p.err != nil {
+				return nil, p.err
+			}
+			if p.earlier != "" {
+				return []string{p.fp, p.earlier}, nil
+			}
+			return []string{p.fp}, nil
 		},
 	}
 }
@@ -60,6 +67,9 @@ func TestCheckImage(t *testing.T) {
 	}{
 		// the verified false positive: ":2" and ":2.1.2-alpine" are the same bytes
 		{"same content, different spelling: no drift", mqCfg, "docker-oci:library/eclipse-mosquitto:2.1.2-alpine", probe{fp: "e59c17"}, "", "", 1},
+		// an instance built before the server was upgraded to 7.7 keeps the fingerprint of the earlier derivation: the same image, not drift
+		{"built by a server before 7.7: the earlier fingerprint matches", mqCfg, "docker-oci:library/eclipse-mosquitto:2", probe{fp: "0a0a0a", earlier: "e59c17"}, "", "", 1},
+		{"neither fingerprint matches: drift, named by the current one", mqCfg, "docker-oci:library/eclipse-mosquitto:2", probe{fp: "0a0a0a", earlier: "0b0b0b"}, "resolves to 0a0a0a", "", 1},
 		{"tag bump: fingerprints differ", haCfg, "ghcr:home-assistant/home-assistant:2026.9.4", probe{fp: "abc163"}, "resolves to abc163", "", 1},
 		{"tag unchanged, registry agrees", haCfg, "ghcr:home-assistant/home-assistant:2026.9.1", probe{fp: "7d7a19"}, "", "", 1},
 		{"floating tag whose content moved", mqCfg, "docker-oci:library/eclipse-mosquitto:2", probe{fp: "ffffff"}, "resolves to ffffff", "", 1},

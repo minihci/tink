@@ -104,9 +104,9 @@ func (e Extras) withoutStale(st applied.Stale) Extras {
 }
 
 // notAnExtra says that a config key is never reported as something the stack does not declare, whatever kind of object carries it: Incus's own state
-// (volatile.*) and the keys tink itself writes, which are intent (the owner stamp, the stamps of a publish, a site and a derived file: one the stack
+// (volatile.*) and the keys tink itself writes, which are intent (the owner stamp, the applied record, the copy policy: one the stack
 // derives is declared, and one it no longer derives is a planned removal, so neither is an extra) and outcomes (a copy's stamps, an exec's hash, the helper's
-// status). A fact that is on the object and not declared (user.tink.role set by hand) is reported, like any other key a person set. The class of a key
+// status). Any other key under user.tink. that is on the object and not declared is reported, like any other key a person set. The class of a key
 // is read from its prefix, in internal/ownership.
 func notAnExtra(k string) bool {
 	return strings.HasPrefix(k, "volatile.") || ownership.WrittenByTink(k)

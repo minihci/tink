@@ -50,7 +50,7 @@ name: identity
 image: docker-oci:lldap/lldap:v0.6.3
 profiles: [tink-base]
 config:
-  user.tink.role: identity
+  user.purpose: identity
 devices:
   eth0:
     type: nic
@@ -67,7 +67,7 @@ name: sso
 image: docker-oci:authelia/authelia:4.39.28
 profiles: [tink-base]
 config:
-  user.tink.role: sso
+  user.purpose: sso
 devices:
   eth0:
     type: nic
@@ -85,7 +85,7 @@ image: docker-oci:coredns/coredns:1.14.7
 profiles: [tink-base]
 config:
   limits.memory: 64MiB
-  user.tink.role: dns
+  user.purpose: dns
 devices:
   eth0:
     type: nic
@@ -98,7 +98,7 @@ image: docker-oci:caddybuilds/caddy-cloudflare:2.11.7
 profiles: [tink-base]
 config:
   limits.memory: 256MiB
-  user.tink.role: ingress
+  user.purpose: ingress
 devices:
   eth0:
     type: nic
@@ -110,7 +110,7 @@ name: mesh
 image: docker-oci:tailscale/tailscale:v1.102.5
 profiles: [tink-base]
 config:
-  user.tink.role: mesh
+  user.purpose: mesh
 devices:
   eth0:
     type: nic

@@ -46,6 +46,7 @@ type ownFake struct {
 	imageWrites   []api.ImagePut
 	patches       []string // "PATCH path {body}" of each raw request
 	stateChanges  []string // every call that starts, stops, restarts or freezes
+	stateErr      error    // what a state change answers
 
 	interfereProfile func(*api.Profile) // the next profile write is preceded by this other writer's change, and refused with a 412
 }
@@ -182,7 +183,25 @@ func (f *ownFake) UpdateInstance(n string, put api.InstancePut, _ string) (incus
 
 func (f *ownFake) UpdateInstanceState(n string, put api.InstanceStatePut, _ string) (incus.Operation, error) {
 	f.stateChanges = append(f.stateChanges, put.Action+" "+n)
+	if f.stateErr != nil {
+		return nil, f.stateErr
+	}
+	// a start is checked a moment later (started.go), so the fake's instance is running after one, as a real one is
+	if inst, ok := f.instances[n]; ok {
+		switch put.Action {
+		case "start", "restart":
+			inst.Status = "Running"
+		case "stop":
+			inst.Status = "Stopped"
+		}
+		f.instances[n] = inst
+	}
 	return waitOp{}, nil
+}
+
+// No instance of this fake has a console log.
+func (f *ownFake) GetInstanceConsoleLog(string, *incus.InstanceConsoleLogArgs) (io.ReadCloser, error) {
+	return nil, api.StatusErrorf(http.StatusNotFound, "not found")
 }
 
 func (f *ownFake) RawQuery(method, path string, data any, _ string) (*api.Response, string, error) {
@@ -195,6 +214,10 @@ func (f *ownFake) RawQuery(method, path string, data any, _ string) (*api.Respon
 		cfg[k] = v
 	}
 	for k, v := range body {
+		if v == "" { // Incus drops a key that is written empty
+			delete(cfg, k)
+			continue
+		}
 		cfg[k] = v
 	}
 	inst.Config = cfg
@@ -924,11 +947,11 @@ func TestTheStampIsNotAnExtra(t *testing.T) {
 // Every key tink writes itself, intent or outcome, is refused in a declaration of every kind that has a config or properties; a fact is not.
 func TestNoKeyTinkWritesCanBeDeclaredForAnyKind(t *testing.T) {
 	written := []string{
-		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, SiteKey, PublishStampKey("web"), DeriveStampKey("routes"), backupmeta.PolicyKey,
+		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, ownership.IntentPrefix + "mark.web", backupmeta.PolicyKey,
 		backupmeta.CopiedAt("nas"), backupmeta.StampVerifiedAt, backupmeta.MarkerCopyOf, triggerHashConfigKey("reload"), helper.MarkerKey, helper.StatusKey,
 		instance.KeyCommand,
 	}
-	facts := map[string]string{"user.tink.role": "ingress", "user.tink.leg.eth0": "serves", "user.tink.offer.web.port": "80", "user.tink.dns.zone": "example.org"}
+	facts := map[string]string{"user.tink.note": "the proxy", "user.tink.note.eth0": "the LAN side", "user.purpose": "ingress"}
 	for _, kind := range stampedKinds {
 		for _, k := range written {
 			r := stampedResource(kind)

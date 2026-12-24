@@ -23,7 +23,7 @@ import (
 // (a single fast read, no sleep loop) -- but reusing the real budget
 // here would mean a plain `tink plan` after any restart silently blocks
 // for the full budget (30s by default, or however long a slower guest's
-// agent_timeout says) before printing anything, and hard-fails the
+// wait says) before printing anything, and hard-fails the
 // *entire* plan if that budget runs out, unlike every other kind's
 // lenient "would create" treatment of a not-yet-ready target. One fast
 // attempt is enough to tell "converged" from "not yet, guest still
@@ -35,17 +35,17 @@ const (
 )
 
 // agentRetry returns the agent-boot retry budget to use for r: the
-// package default when r.AgentTimeout is unset (the common case), or
+// package default when r.Wait is unset (the common case), or
 // that duration converted to a whole number of DefaultAgentRetryDelay-
 // sized attempts (rounded up) when a slower-booting guest needs more
-// than the default's margin -- see Resource.AgentTimeout's own doc
+// than the default's margin -- see Resource.Wait's own doc
 // comment for why the cadence itself isn't also overridden here.
 func agentRetry(r Resource) (attempts int, delay time.Duration) {
 	delay = incusapi.DefaultAgentRetryDelay
-	if r.AgentTimeout <= 0 {
+	if r.Wait <= 0 {
 		return incusapi.DefaultAgentRetryAttempts, delay
 	}
-	attempts = int(math.Ceil(float64(r.AgentTimeout) / float64(delay)))
+	attempts = int(math.Ceil(float64(r.Wait) / float64(delay)))
 	if attempts < 1 {
 		attempts = 1
 	}
@@ -105,7 +105,7 @@ func execConverged(ctx context.Context, server incus.InstanceServer, r Resource,
 	return converged, err
 }
 
-// execState is execConverged with the reason it is not converged, for the guard that has one to give (check_output). A guard that has none
+// execState is execConverged with the reason it is not converged, for the guard that has one to give (expect). A guard that has none
 // returns an empty reason.
 func execState(ctx context.Context, server incus.InstanceServer, r Resource, attempts int, delay time.Duration) (converged bool, why string, err error) {
 	inst, _, found, err := incusapi.LookupInstance(server, r.Instance)
@@ -124,10 +124,10 @@ func execState(ctx context.Context, server incus.InstanceServer, r Resource, att
 		return code == 0, "", nil
 	}
 
-	if r.CheckOutput != nil {
+	if r.Expect != nil {
 		return outputCheckConverged(func(command []string) (int, string, error) {
 			return incusapi.ExecInGuestContext(ctx, server, r.Instance, command, attempts, delay, r.Timeout)
-		}, r.CheckOutput)
+		}, r.Expect)
 	}
 
 	return inst.Config[triggerHashConfigKey(r.Name)] == triggerHash(r.Triggers), "", nil
@@ -190,9 +190,9 @@ func runExec(ctx context.Context, server incus.InstanceServer, r Resource) error
 		return fmt.Errorf("running %v on %s: exit %d: %s", r.Command, r.Instance, code, output)
 	}
 
-	// The check_output guard can say, right away and for free, whether the command took effect; a change reported as made that did not take effect
+	// The expect guard can say, right away and for free, whether the command took effect; a change reported as made that did not take effect
 	// would otherwise only show up as the next plan's surprise.
-	if r.CheckOutput != nil {
+	if r.Expect != nil {
 		ok, why, err := execState(ctx, s, r, attempts, delay)
 		if err != nil {
 			return fmt.Errorf("checking %s after running %v: %w", r.Instance, r.Command, err)

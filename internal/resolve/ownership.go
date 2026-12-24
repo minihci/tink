@@ -24,7 +24,7 @@ import (
 //
 // Which kinds: project, profile, storage-volume, instance, network, network-acl and image (its `properties`). Not the helper (`kind: helper` is
 // installed by the helper's own installer, and its project is the installer's), not a project that is only named by `project:` (a reference, never
-// made by the stack), and not the declarations that are no object (file, exec, backup-target, publish, stack).
+// made by the stack), and not the declarations that are no object (file, exec, backup-target, stack).
 
 // stampedKind says whether a declared resource of this kind is an Incus object that carries the ownership stamp.
 func stampedKind(k Kind) bool {
@@ -58,6 +58,19 @@ func addressOf(r Resource) string {
 		name = r.Alias
 	}
 	return ownership.Address(string(r.Kind), r.Project, r.Pool, name)
+}
+
+// Addresses are the addresses of the objects the resources declare, of the kinds that carry an applied record (an instance, a profile, a storage volume,
+// a network, a network ACL): what the daemon's status document calls each one, so a reader can pick this stack's out of it.
+func Addresses(resources []Resource) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range resources {
+		switch r.Kind {
+		case KindInstance, KindProfile, KindStorageVolume, KindNetwork, KindNetworkACL:
+			out[addressOf(r)] = true
+		}
+	}
+	return out
 }
 
 // observed records the config (an image's properties) a plan read from the live object, so that planKind can say whose the object is once the kind has
@@ -113,9 +126,9 @@ func withoutTinkState(config map[string]string) map[string]string {
 }
 
 // validateStateKeys refuses, for every kind that has a config or an image's properties, any key that tink writes itself: intent (what it derives from
-// the stack: the owner stamp, the publish, site and derive stamps, the copy policy) and outcome (what ran: a copy's stamps, an exec's hash, the helper's
-// marker). A second source for such a key could only disagree with the first. Facts (user.tink.role and the rest of the short list in internal/ownership)
-// are a person's, and pass. To take over an object that already exists, adopt it.
+// the stack: the owner stamp, the resource stamp, the applied record, the copy policy) and outcome (what ran: a copy's stamps, an exec's hash, the helper's
+// marker). A second source for such a key could only disagree with the first. Any other key, under user.tink. or not, is a person's,
+// and passes. To take over an object that already exists, adopt it.
 func validateStateKeys(r Resource) error {
 	for _, m := range []struct {
 		field string
@@ -130,21 +143,9 @@ func validateStateKeys(r Resource) error {
 	return nil
 }
 
-// stateKeyError says why k may not be declared, and where the declaration it comes from lives where there is one: the stamps of a publish, of a derived
-// file and of a site are written from a document of the stack (instances and network ACLs), and the owner stamp from the stack's name.
+// stateKeyError says why k may not be declared, and where the declaration it comes from lives where there is one: the owner stamp is written from the
+// stack's name.
 func stateKeyError(r Resource, field, k string) error {
-	if field == "config" && (r.Kind == KindInstance || r.Kind == KindNetworkACL) {
-		switch {
-		case r.Kind == KindInstance && k == SiteKey:
-			return fmt.Errorf("resource %q: config %s is the site stamp, which tink owns: it writes it from `site:` on the stack's kind: stack document (on the instances that state a role or are published) and removes it where the stack no longer derives it, so declare the site and not the key", r.Name, k)
-		case strings.HasPrefix(k, DeriveStampPrefix) && r.Kind == KindNetworkACL:
-			return fmt.Errorf("resource %q: config %s is under %s, which tink owns: it writes that key from derive_ingress: true and removes it when the stack no longer derives the rules, so declare derive_ingress and not the key", r.Name, k, DeriveStampPrefix)
-		case strings.HasPrefix(k, DeriveStampPrefix):
-			return fmt.Errorf("resource %q: config %s is under %s, which tink owns: it writes those keys from the kind: file documents of the stack that say derive: and removes the ones no file derives, so declare the file and not the key", r.Name, k, DeriveStampPrefix)
-		case strings.HasPrefix(k, PublishStampPrefix) && r.Kind == KindInstance:
-			return fmt.Errorf("resource %q: config %s is under %s, which tink owns: it writes those keys from the kind: publish documents of the stack and removes the ones no publish derives, so declare the publish and not the key", r.Name, k, PublishStampPrefix)
-		}
-	}
 	if k == ownership.Key {
 		return fmt.Errorf("%s %q: %s.%s is written by tink itself, from the stack's name (the kind: stack document): it records which stack an object belongs to, so it cannot be declared "+
 			"(an object that was made before stamps is stamped by `tink plan apply --adopt`)", r.Kind, r.Name, field, k)

@@ -246,10 +246,10 @@ func newBackupForgetCmd() *cobra.Command {
 copying it. Nothing else changes: the volume's data, its restore points on the targets, and the record of past
 copies are left exactly as they are.
 
-It is how a volume that has been taken out of the stack is let go. "tink plan apply" never removes a policy for a
-volume it is no longer told about, because it cannot tell a volume that was dropped from this stack from one that
-belongs to another, and a backup that stops by mistake is found out at restore time. "tink plan" lists the
-volumes in this stack's projects and pools that carry a policy the stack does not declare.
+It is how a volume that has been taken out of the stack is let go. A volume holds data, so "tink plan apply" keeps
+one the stack no longer declares, and keeps its policy with it: a backup that stops by mistake is found out at
+restore time. "tink plan" lists the volumes in this stack's projects and pools that carry a policy the stack does
+not declare.
 
 Name a volume outside the default project as PROJECT/VOLUME, and one outside the "default" pool with --pool. If a
 stack still declares copies for the volume, the next "tink plan apply" writes the policy back: remove them from the

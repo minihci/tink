@@ -16,10 +16,10 @@ WordPress (live). The multi-container apps (Paperless-ngx, Nextcloud, Immich, an
 written by hand. This is a gap in the milestone, not an edge case: no shape below matters until a person has done it.
 
 **Added 2026-10-23.** Home Assistant's page also gives a compose form (the corpus had only its `docker run` line), so 18 of 21 pages give a compose file and 3
-give only `docker run` (AdGuard Home, Mosquitto, n8n). `tink import` on that compose example, with tink built from `main` (d911aff), is **refused**:
+give only `docker run` (AdGuard Home, Mosquitto, n8n). `tink compose import` on that compose example, with tink built from `main` (d911aff), is **refused**:
 `privileged` is not in the supported subset, and `network_mode: host` has no equivalent; `stop_grace_period` is dropped with a warning ("Incus has no
 per-instance stop timeout"); nothing is written. `tink run` takes the same page's flags (`--privileged`, `--device`, a LAN profile), so the two commands
-disagree about the same page (#205). The 18 compose files `tink import` was surveyed on (`internal/compose/testdata`) did not include this one.
+disagree about the same page (#205). The 18 compose files `tink compose import` was surveyed on (`internal/compose/testdata`) did not include this one.
 
 ## Does each app run?
 
@@ -32,14 +32,14 @@ disagree about the same page (#205). The 18 compose files `tink import` was surv
 | Stopped by a registry with no remote | n8n (`docker.n8n.io`), Forgejo (`codeberg.org`): the error says how to add one |
 | Cannot work | Portainer: needs the Docker socket, and Incus has no Docker |
 
-That is 14 of 21 answering today. **None is wired**: no name, proxy route, sign-on or backup was checked. That is the next
-measuring stick, and it is Phase 3's work.
+That is 14 of 21 answering today, each on its published port. A backup was not checked. A name, a proxy route and sign-on in front of an
+app are not something this version of tink does (see [the roadmap](../docs/roadmap.md)).
 
 ## Shapes
 
 | Shape | Apps | tink today | Evidence |
 |---|---|---|---|
-| `web-ui` | 20 | port reachable: yes. A name, proxy route and sign-on: `tink join` prints them, only DNS is applied | live (port); docs (join) |
+| `web-ui` | 20 | port reachable: yes. A name, a proxy route and sign-on in front of it: not in this version | live (port) |
 | `tcp-port` | 19 | handled | live, 12 apps |
 | `host-dir` | 16 | handled; a directory the app must write to needs `:shift` | live (read-only use); docs (`:shift`) |
 | `env-config` | 12 | handled | live |
@@ -101,17 +101,17 @@ measuring stick, and it is Phase 3's work.
 
 Of 32 shapes, most are handled or partly handled, and the ones that are not are mostly small (`cap-add`, `healthcheck`,
 `stop-timeout`). Getting an
-app to *run* is mostly there. What the corpus shows is missing is at the two ends: getting a compose file in, and
-everything after the app is running (name, proxy route, sign-on, backup).
+app to *run* is mostly there. What the corpus showed as missing on that day was at the two ends: getting a compose file in, and
+everything after the app is running (backup; and a name, a proxy route and sign-on, which this version leaves to the person).
 
 ## Added 2026-10-23: the Home Assistant companions
 
 Seven pages added by #204: the Matter.js server, the Python Matter server it replaces, ESPHome, Zigbee2MQTT, Frigate, Node-RED and Music Assistant (the
 page for each is `NAME/upstream.md`). Run on a local Incus 7.5.1 server in a disposable project (since deleted), tink built from `main` (d911aff), the same
 way as above: each page's own `docker run` line through `tink run` with only the always-different changes (a project, a named volume for a host path, host
-ports on loopback), and each page's own compose example through `tink import`. "Answered" means an HTTP response from the published port. Evidence is **live**.
+ports on loopback), and each page's own compose example through `tink compose import`. "Answered" means an HTTP response from the published port. Evidence is **live**.
 
-| App | Its own line through `tink run` | Its compose example through `tink import` |
+| App | Its own line through `tink run` | Its compose example through `tink compose import` |
 |---|---|---|
 | Node-RED | **stopped at once**: `EACCES` copying `settings.js` into `/data` (the image runs as uid 1000, the fresh volume is root's: finding 1 above, #176). With `--user 1000:1000`: answered, 200, in about 10 s | imports (3 documents); the top-level `networks` is a note |
 | ESPHome | host networking has no translation; the page's own bridge variant (`-p 6052:6052`) answered, 200, in about 5 s. The page says this variant loses `.local` name resolution; not tested | refused: `privileged`, `network_mode: host`. A warning that `ESPHOME_PASSWORD` looks like a secret |
@@ -131,26 +131,26 @@ the shell or defaults 3. `tink run` takes the same pages' flags except `--networ
    it discovers devices"), the Matter servers ("Bridge networking will not work"), and Music Assistant ("either host networking or macvlan networking is a
    mandatory requirement"). Three of them name a second thing that would do: Music Assistant says macvlan; the Matter server asks for "a network interface
    directly on the network where the Thread Border Router lives". That is the Incus answer (a NIC on the LAN bridge) and it is #206.
-2. **`tink run --network=host` and `tink import` disagree about the same input.** Import refuses `network_mode: host` and says what to do. `tink run`
+2. **`tink run --network=host` and `tink compose import` disagree about the same input.** Import refuses `network_mode: host` and says what to do. `tink run`
    takes `host` as the name of an Incus network, plans without a word (`would add device eth0: map[network:host type:nic]`), and only the real run fails, in Incus's words:
    "Failed to load network "host" for project "default": Network not found" (the instance is removed again). #205.
 3. **A compose `${VAR:-$OTHER}` is not expanded.** Music Assistant's and the Python server's examples write `${USERDIR:-$HOME}`; the importer takes the default
    `$HOME` literally, so the bind mount becomes a named volume that "is not declared". The importer reads variables only from a `.env` beside the file, by
    design, so `${HOME}` is refused as unset. Three of the seven examples hit one or the other.
 4. **Frigate's page contradicts its own port.** The ports table calls 8971 "Authenticated UI and API access without TLS"; the port speaks TLS with a
-   self-signed certificate. A proxy in front needs an HTTPS upstream (`https-upstream` in `platform.md`).
+   self-signed certificate. A proxy in front needs an HTTPS upstream.
 5. **#176 is not an edge case here.** Two of seven (Node-RED and the Matter.js server) fail on a fresh volume for the same reason Grafana did, and a third
    page (Frigate) says its services run as an unprivileged user. Both start once `--user` is given; neither tells the person.
 6. **`read_only` and `security_opt` are in no subset.** Neither is a `tink run` flag nor an importer key. Whether Incus has an equivalent for either was not checked.
 
 
-**After #205 (2026-10-23, tink built from the branch that closes it, on the same local Incus 7.5.1).** `tink import` over the same seven examples and Home Assistant's own:
+**After #205 (2026-10-23, tink built from the branch that closes it, on the same local Incus 7.5.1).** `tink compose import` over the same seven examples and Home Assistant's own:
 **two of seven import** (Node-RED, and Zigbee2MQTT, which `tink run` already translated), six do not. `privileged`, `devices`, a `tmpfs` volume and `shm_size` now
 translate, as `tink run` does them; Frigate is then refused only for listing `/dev/bus/usb` (the whole USB bus, a directory), with the `--incus-device` for one USB
 device. Host networking remains (ESPHome, Music Assistant, the two Matter servers, Home Assistant), and so does `read_only` and `security_opt`. The detail is in
 [`docs/import.md`](../docs/import.md). Findings 2, 3 and 6 above, as they stand now:
 
-- Finding 2 (**live**): `tink run --network host` is refused with the same explanation `tink import` gives, and not planned as a NIC on a network called `host`.
+- Finding 2 (**live**): `tink run --network host` is refused with the same explanation `tink compose import` gives, and not planned as a NIC on a network called `host`.
 - Finding 3 (**code**): `${USERDIR:-$HOME}` expands its default; `$HOME` is read from a `.env` beside the file like any variable, so the variable resolves once that file says what
   `HOME` is. The shell's environment is still never read.
 - Finding 6 (**live**): a root device of the instance's own with `readonly=true` makes `/` read-only (an Alpine container started and `touch /x` failed with "Read-only file
@@ -158,16 +158,16 @@ device. Host networking remains (ESPHome, Music Assistant, the two Matter server
   `/data` ("Failed to setup mount entries"), nor without the volume, so `read_only` stays refused, with that reason. `security_opt` has no instance key (`no-new-privileges`,
   an AppArmor profile choice); `raw.apparmor` and `raw.lxc` can carry one, **not tried**.
 - A tmpfs device honours its size at any path, including `/dev/shm` (**live**: 64 MiB by default, replaced by 512 MiB), and takes a size in bytes or with a suffix; a stack that
-  `tink import` wrote from a compose file with `privileged`, a device, a tmpfs and `shm_size` applied, the mounts and the device were there, and a second plan said no changes.
+  `tink compose import` wrote from a compose file with `privileged`, a device, a tmpfs and `shm_size` applied, the mounts and the device were there, and a second plan said no changes.
 
 ## Added 2026-10-23, batch 2: Z-Wave, OpenThread, the voice trio and a database
 
 Six pages added by #212: Z-Wave JS UI, the OpenThread border router, Piper, Whisper, openWakeWord and MariaDB (the page for each is `NAME/upstream.md`). Run on a local Incus
 7.5.1 server in a disposable project (since deleted), tink built from `main` (9aaba7f), the same way as the batch above: each page's own `docker run` line through `tink run`
-with only the always-different changes (a project, a managed volume for a host path, host ports on loopback, no `-it`), and each page's compose example through `tink import`.
+with only the always-different changes (a project, a managed volume for a host path, host ports on loopback, no `-it`), and each page's compose example through `tink compose import`.
 "Answered" is a reply to the protocol the app speaks: a Wyoming `describe` request for the voice trio, the MySQL greeting for MariaDB. Evidence is **live** unless it says **dry run**.
 
-| App | Its own line through `tink run` | Its compose example through `tink import` |
+| App | Its own line through `tink run` | Its compose example through `tink compose import` |
 |---|---|---|
 | openWakeWord | answered (`info`) at once; first run in about 18 s with the image pull | none on the page |
 | Piper | **did not start** as the page writes it (finding 1). With `bash docker_run.sh` before the page's arguments: started in about 4 s and answered (`info`) 2 s later (the image had been pulled by the failed attempt) | none on the page |

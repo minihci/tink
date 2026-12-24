@@ -162,7 +162,7 @@ func copyTo(server incus.InstanceServer, v Volume, t Target, opts CopyOptions) (
 
 	say("copying it to %s/%s", t.where(), res.Volume)
 	inProgress, markers := copyMarkers(backupmeta.CopyOf(v.Project, v.pool(), v.Name), start, t, res.Snapshot, me)
-	if err := copyIntoRestorePoint(dst, s, v, t, res, src.ContentType, inProgress); err != nil {
+	if err := copyIntoRestorePoint(dst, s, v, t, res, src.ContentType, withStoredIDs(inProgress, src.Config)); err != nil {
 		return res, err
 	}
 	// What the snapshot carried from the volume it was copied FROM is dropped, except the markers: the policy describes that volume (a scheduler that
@@ -250,6 +250,26 @@ func copyMarkers(copyOf string, start time.Time, t Target, snapshot, me string) 
 		backupmeta.MarkerCopyServer: me,
 	}
 	return inProgress, markers
+}
+
+// storedIDKeys are where Incus records, on a volume, the ids its files are stored under: a volume a container has used holds the container's shifted ids,
+// and Incus shifts a volume that has no such record when a container first uses it.
+var storedIDKeys = []string{"volatile.idmap.last", "volatile.idmap.next"}
+
+// withStoredIDs is config with the record of the ids the files are stored under, taken from the volume the files come from. A copy is made with a
+// config of its own (the marks), and Incus then gives the new volume that config and nothing of the source's: without these two keys a restore point
+// holds shifted files and no record of it, and a volume restored from it has its files shifted a second time by the first container that uses it.
+func withStoredIDs(config, from map[string]string) map[string]string {
+	out := make(map[string]string, len(config)+len(storedIDKeys))
+	for k, val := range config {
+		out[k] = val
+	}
+	for _, k := range storedIDKeys {
+		if val := from[k]; val != "" {
+			out[k] = val
+		}
+	}
+	return out
 }
 
 // copyIntoRestorePoint copies the temporary snapshot into the new restore point on the target, carrying the in-progress mark. If the copy
@@ -496,7 +516,9 @@ func copyFromTarget(s, into incus.InstanceServer, v Volume, t Target, rp Restore
 	if err != nil {
 		return fmt.Errorf("restore point %s/%s: %w", t.where(), rp.Volume, err)
 	}
-	from := api.StorageVolume{Name: rp.Volume, Type: "custom", ContentType: src.ContentType}
+	// The new volume is given the restore point's own config, said in full: left unsaid, a copy within one server takes it and a copy from another server
+	// does not, and it holds the record of the ids the files are stored under (withStoredIDs). The marks in it are scrubbed below.
+	from := api.StorageVolume{Name: rp.Volume, Type: "custom", ContentType: src.ContentType, StorageVolumePut: api.StorageVolumePut{Config: src.Config}}
 	op, err := into.CopyStoragePoolVolume(v.pool(), dst, t.pool(), from, &incus.StoragePoolVolumeCopyArgs{Name: newName, Mode: t.transferMode()})
 	if err == nil {
 		err = op.Wait()

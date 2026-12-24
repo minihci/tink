@@ -16,12 +16,10 @@ func newPlanExplainCmd(flags *stackFlags) *cobra.Command {
 		Use:   "explain [flags] [FILE...]",
 		Short: "Show what the passes made of a stack, and which pass made each part",
 		Long: fmt.Sprintf(`explain runs the passes that "tink plan" runs before it plans anything and says what each one made or
-changed: the stack's defaults, the bridge, ACL and addresses of a stack that says "network: own", the ingress rules of an ACL
-that says "derive_ingress", and the region of every file that says "derive:" (the proxy's routes, the sign-on helper's rules,
-the dns helper's records, which are printed so that you can read them). It writes nothing, anywhere, and plans nothing.
+changed: the stack's defaults filled into the resources that do not set a value, and each image reference rewritten to
+the form Incus resolves. It writes nothing, anywhere, and plans nothing.
 
-The passes that work out the rest from the site read the server. With none to reach, explain still runs: what does not need
-one is shown, and a pass that does says so.
+Qualifying the images reads the server. With none to reach, explain still runs and leaves the images as written.
 
 It takes the same files and flags as "tink plan" (with no FILE it reads %s). A secret is never printed: the
 secrets pass is a count, and a value whose key looks like a secret, or came from one, is shown as hidden.`, resolve.DefaultFile),

@@ -5,7 +5,7 @@
 // the same as `tink run` would make. The output is a stack the person keeps. Nothing reads the compose file again, so there is no second source of
 // truth.
 //
-// It carries the facts a compose file states about an app and nothing about the site: no network, ACL, address, publish or backup policy. Where the
+// It carries the facts a compose file states about an app and nothing about the server it will run on: no network, ACL, address or backup policy. Where the
 // person has to decide something, a comment says so.
 //
 // The subset is the keys that appear in the compose files of the survey in corpus/ (internal/compose/testdata holds them). Any other key is a
@@ -120,7 +120,7 @@ type importer struct {
 	docs    []instanceDoc
 
 	// internalNet is the top-level networks marked `internal: true`; reach holds, for each service, whether every network it is on is one of them (or it is on none).
-	// Together they say what the stack's apps may send out (egress).
+	// The importer makes no network, so a service that compose would keep from sending traffic out is warned about (warnInternal).
 	internalNet map[string]bool
 	reach       []serviceReach
 }
@@ -210,7 +210,7 @@ func Import(src []byte, opts Options) (*Result, error) {
 					im.internalNet[name] = true
 				}
 			}
-			im.note("top-level networks is not made: the stack's apps share the one bridge tink derives (network: own). Only `internal: true` is read, and it becomes the stack's egress")
+			im.note("top-level networks is not made: the instances join the network of the profile they use. Declare a kind: network (and a kind: network-acl) and give the instances a NIC on it if the app needs a bridge of its own")
 		case "version":
 			im.note("version is ignored")
 		}
@@ -241,11 +241,11 @@ func Import(src []byte, opts Options) (*Result, error) {
 		}
 		im.service(k, sv)
 	}
-	egress := im.egress()
+	im.warnInternal()
 	if len(im.res.Refused) > 0 {
 		return im.res, nil
 	}
-	im.res.YAML = im.render(stack, egress)
+	im.res.YAML = im.render(stack)
 	return im.res, nil
 }
 
@@ -297,7 +297,7 @@ func (im *importer) service(compose string, sv map[string]any) {
 			im.refuse(compose, k, "not in the supported subset")
 		case rule.kind == refused && k == "network_mode":
 			if v := fmt.Sprint(sv[k]); v == "none" {
-				im.refuse(compose, k, "none gives the container no network at all, not even towards the other services of the file. tink has no equivalent for one instance (an instance with no NIC is a separate question). If what the file means is no outbound traffic, put its networks on `internal: true`: that becomes `egress: none` for the whole stack")
+				im.refuse(compose, k, "none gives the container no network at all, not even towards the other services of the file. tink has no equivalent for one instance (an instance with no NIC is a separate question). If what the file means is no outbound traffic, declare a kind: network-acl with no egress rule and attach it to the instance's NIC")
 			} else if v != "host" {
 				im.refuse(compose, k, fmt.Sprintf("%q is not supported; the only network_mode values tink explains are host and none: %s", v, rule.why))
 			} else {
@@ -383,7 +383,7 @@ func (im *importer) service(compose string, sv map[string]any) {
 		}
 	}
 	if _, ok := sv["networks"]; ok {
-		im.note(fmt.Sprintf("service %s: networks is ignored: the stack's apps share the one bridge tink derives (network: own). Only `internal: true` on a network is read", compose))
+		im.note(fmt.Sprintf("service %s: networks is ignored: the instance joins the network of the profile it uses", compose))
 	}
 	im.reach = append(im.reach, serviceReach{service: compose, out: im.canSendOut(sv["networks"])})
 
@@ -1024,23 +1024,12 @@ func (im *importer) canSendOut(raw any) bool {
 	return false
 }
 
-// egress is the stack's egress, from what its services can send out: open when all of them can, none when none can. Mixed is refused: a bridge is the stack's,
-// so it cannot isolate one app of a file from the outside.
-func (im *importer) egress() string {
-	var out, in []string
+// warnInternal says which services compose would keep from sending traffic out (every network they are on is `internal: true`). The stack that is
+// written does not restrict them: the importer makes no network and no ACL, so the person is told, by name, what the file asked for and how to say it.
+func (im *importer) warnInternal() {
 	for _, r := range im.reach {
-		if r.out {
-			out = append(out, r.service)
-		} else {
-			in = append(in, r.service)
+		if !r.out {
+			im.warn(r.service, "every network it is on is `internal: true`, so compose keeps it from sending traffic out. This stack does not: to get the same, declare a kind: network-acl with no egress rule and attach it to the instance's NIC (security.acls)")
 		}
 	}
-	switch {
-	case len(in) == 0:
-		return "open"
-	case len(out) == 0:
-		return "none"
-	}
-	im.refuse("", "networks", fmt.Sprintf("%s can send traffic out and %s cannot (every network they are on is `internal: true`). A stack has one bridge, so it cannot isolate some of its apps from the outside: put them all on internal networks, or none, or split the file", strings.Join(out, ", "), strings.Join(in, ", ")))
-	return ""
 }

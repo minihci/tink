@@ -138,9 +138,7 @@ incus remote add homelabvps https://127.0.0.1:18444 --project tink-backup   # as
 - **Restore and verify `--from` a remote** pull the restore point back through tink the same way, and need nothing but the remote.
 - **Trust scoped to a project may not be enforced.** An Incus *restricted* client certificate is limited to its projects only if the
   server's authorization lets Incus's own check run. A server that routes `authorization.client.tls-restricted` through a custom
-  scriptlet that returns `True` gives that certificate full access. `tink deploy`'s own server-config template keeps `tls-restricted` on
-  Incus's built-in `tls` check ([configs/README.md](../configs/README.md#host-authorization)), but an earlier template routed it to its
-  scriptlet, which returns `True` for every `tls` client, so a host deployed from that version is such a server until its next `deploy`.
+  scriptlet that returns `True` gives that certificate full access. Keep `tls-restricted` on Incus's built-in `tls` check.
   Check what the remote lets the certificate see (`incus project list REMOTE:`) before relying on it.
 
 #### Saying where the server is (optional)
@@ -257,7 +255,7 @@ $ incus storage volume get immich-library user.tink.intent.backup.policy
   `+` is added, `-` removed, `~` changed (only what differs). A policy the volume carries that cannot be read (another protocol, a hand edit) is "replaced", and
   everything wanted is listed as added. Removing it says what stops: `removed (...): the volume stops being copied and verified`.
 - **Tink owns the key outright, and removes it.** Take the `backup:` block off, switch it to `none:`, or drop its last copy and `verify`, and `apply` deletes the key, so
-  the volume stops being copied. (This is the one place tink clears config; it never removes the snapshot keys.) A volume deleted from the YAML but still on the server
+  the volume stops being copied. (It does not clear the snapshot keys.) A volume taken out of the YAML but still on the server
   keeps its key, and so keeps being copied.
 - **It is resolved, and contains no secrets.** A copy carries its target's `location`, `engine`, `remote` and `pool`, so the scheduler does not need your `kind: backup-target`
   resources. It is plain volume config, visible to anyone with Incus access; a target that needs a credential would have to name it, not hold it. A remote is a name from the
@@ -278,8 +276,7 @@ $ incus storage volume get immich-library user.tink.intent.backup.policy
   So `incus storage volume show` says whose YAML to edit, and the stack can find its own volumes exactly. The declaration is a name, plus an optional default `project:` (see resolver-architecture.md); the name is lower case letters, digits, `.`, `_`,
   `-`; the declaration is not a resource, so it may share a name with an instance or volume in the stack, and a stack names itself once. It is optional. An unnamed stack writes no
   pointer and never removes one. A volume that exists is not stamped by an ordinary apply, and a stamp-only difference is not a change `plan` reports (it says in one line how many declared objects have no stamp); a named stack that declares a volume stamped by another stack leaves the stamp as it is, and `plan` warns that two stacks now converge it.
-- **A volume taken out of the YAML keeps being copied.** Tink never removes what it is no longer told about, and cannot tell a volume dropped from this stack from one that
-  belongs to another. `plan` and `plan apply` end with a **note** (never a failure) listing the volumes that carry a policy this stack does not declare. A volume stamped with
+- **A volume taken out of the YAML keeps being copied.** A volume holds data, so dropping it from a stack does not remove it or its policy. A volume that carries the stack's stamps is listed by `plan` and `plan apply` as no longer declared and `kept, holds data`, and only `tink plan apply --delete-data` deletes it ([ownership.md](ownership.md#removing-what-is-no-longer-declared)); the copies of it on a target are other volumes and are not on that list. `plan` and `plan apply` end with a **note** (never a failure) listing the volumes that carry a policy this stack does not declare. A volume stamped with
   this stack's name is certain: the stack applied it and dropped it, wherever it is. A volume with no stamp can only be guessed at (it sits in a project and pool this stack
   declares volumes in), and the note says it may be another stack's. A volume stamped by another stack is never listed. To let one go:
 
@@ -302,6 +299,18 @@ tink backup verify  VOLUME --from TARGET [--snapshot STAMP]
 `--from` names a `kind: backup-target` in the stack; `--snapshot` picks a restore point (its volume name, or the timestamp in it),
 default the newest. Restore makes a new local volume (scrubbed of the copy markers and every other outcome, so it can never be mistaken for a restore point);
 verify restores to a scratch volume and runs the declared check as before, and stamps `verified-from` with the target's name.
+
+**Swapping a restored volume in is yours to do, and the daemon should be paused for it.** `restore` makes a new volume and stops nothing. To put it in the place of the old one you stop the instance, change its device and start it; the daemon starts a stopped instance that is declared running after two minutes, and puts a changed device back. So run `tink daemon pause --for 1h` first, change the stack to name the restored volume, `plan apply`, and `tink daemon resume` ([drift.md](drift.md#pausing)).
+
+**Who owns the restored files.** A volume that a container has used holds its files under the container's shifted ids, and Incus records that on the
+volume (`volatile.idmap.last` and `.next`); a volume with no such record is shifted when a container first uses it. A restore point carries the record
+of the volume it was copied from, and a volume restored from it carries it on, so the files belong to the same users in the container as before. Run
+live on Incus 7.8 with an Incus 6.0 target (L-2026-12-24): the restored files were root's in a new container, which could write beside them.
+**A restore point made by tink v0.2.0 or older has no record** (the files are shifted and nothing says so), and a volume restored from one has its
+files shifted a second time by the first container that uses it: they then belong to nobody the container knows. Before attaching such a volume, copy
+the record from the volume it replaces (or from any volume the same container uses):
+`incus storage volume set POOL RESTORED volatile.idmap.last="$(incus storage volume get POOL ORIGINAL volatile.idmap.last)"`, and the same for
+`volatile.idmap.next`. Restore points made from then on need nothing.
 
 **The source volume does not have to exist.** Restoring from a target is for the case where it is gone, so neither command looks for
 it. If it is gone, `verify` still runs the check but cannot record the result, and says "NOT recorded".
@@ -413,7 +422,7 @@ reads, and **the daemon does not run restore checks**: only `tink backup verify`
   default what would reach past the project (host paths and other unmanaged devices, privileged containers, raw low-level config, nesting), so a certificate that may only
   work in the check project cannot turn "may create instances" into more.
 
-The recipe, in a stack file of its own (or in your platform stack):
+The recipe, in a stack file of its own (or in a stack you already have):
 
 ```yaml
 kind: project
@@ -475,7 +484,7 @@ missing volume via `run.ApplyConfig` and routes around the check.
 
 ## Interaction with other features
 
-- **`on_image_change: rebuild` / `snapshot_volumes`**: unaffected. Rebuild's
+- **`update: rebuild` / `snapshot`**: unaffected. Rebuild's
   `tink-pre-rebuild-*` snapshots are taken in addition. Whether the volume's
   `snapshots.expiry` also reaps those has not been checked.
 - **Instance-level `snapshots.*` config** is still rejected with `rebuild`

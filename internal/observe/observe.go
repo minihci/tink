@@ -1,19 +1,18 @@
 // Package observe is the one record of what the daemon found, and the one rule for how long it has been true.
 //
-// A reconcile pass (join.ReconcileDNS, join.ReconcileDerived) and a look at the backup volumes both say "this thing is in this state, because of this
-// reason". Before this package each said it in a type of its own, with state words of its own, and a hand-written rule in the daemon decided when a state
-// had begun. Now there is
+// A reconcile pass and a look at the backup volumes both say "this thing is in this state, because of this reason". Before this package each said it
+// in a type of its own, with state words of its own, and a hand-written rule in the daemon decided when a state had begun. Now there is
 //
-//   - Result, what one look at one thing found: returned by both reconcilers, and the only thing they return;
+//   - Result, what one look at one thing found: returned by a reconciler, and the only thing it returns;
 //   - Record, a state as the status document stores it: the same core, plus since, and no error text and no file content;
 //   - Event, one entry of the short list of what the daemon did (healed, restarted);
 //   - Clock, the rule: a state keeps its since while the state and the reason are unchanged, and a stored document seeds it, so a restart does not
 //     make every standing problem look new.
 //
-// The words of a state are Converged, Blocked, Skipped and Failing. A rewrite of a file is not a state: Result.Wrote says it, and the event list records it.
+// The words of a state are Converged, Blocked, Skipped, Failing and Drifted. A write is not a state: Result.Wrote says it, and the event list records it.
 //
-// This is a leaf: it imports the instant and finding packages and nothing else of tink's, so join, daemon and helper can all use it and none of them has
-// to import another.
+// This is a leaf: it imports the instant and finding packages and nothing else of tink's, so daemon and helper can both use it and neither has
+// to import the other.
 package observe
 
 import (
@@ -29,17 +28,22 @@ import (
 const (
 	Converged = "converged" // what is kept is as it should be, whether or not this pass had to write it
 	Blocked   = "blocked"   // a refusal or a finding stopped it, on purpose; nothing was written
-	Skipped   = "skipped"   // there is nothing to keep, or it was left alone for now (no stamped file; the instance is not running; a volume that is not copied)
-	Failing   = "failing"   // the server, a helper or an instance could not be read, written or restarted
+	Skipped   = "skipped"   // there is nothing to keep, or it was left alone for now (a volume that is not copied)
+	Failing   = "failing"   // the server or an object could not be read, written or restarted
+	Drifted   = "drifted"   // it differs from what was applied, and the daemon is waiting, paused or told to leave it: not a problem yet
 )
 
-// WhatBackup is the What of the states that come from the volumes' backup copies; the reconcilers name theirs ("dns", "derived").
-const WhatBackup = "backup"
+// WhatBackup is the What of the states that come from the volumes' backup copies, and WhatDeclared of those that come from comparing the objects a
+// stack owns with what was applied to them (internal/drift); another reconciler names its own.
+const (
+	WhatBackup   = "backup"
+	WhatDeclared = "declared"
+)
 
 // The events. They are a fixed set of words, so that an event list cannot carry anything a person did not decide to say.
 const (
-	Healed    = "healed"    // a derived file was rewritten
-	Restarted = "restarted" // an instance was restarted after its file was rewritten
+	Healed    = "healed"    // something that had drifted was put back
+	Restarted = "restarted" // an instance was restarted
 )
 
 // MaxEvents is how many events the status document keeps: the most recent.
@@ -49,11 +53,11 @@ const MaxEvents = 20
 // behind the state (a literal where it is raised, never built from what was found), empty for a state that is fine. Wrote, Restarted, Detail and Err are for
 // the log and the event list: none of them reaches a state record.
 type Result struct {
-	// What is the thing that is kept ("dns", "derived", "backup"), Resource which one of them ("ingress-routes", a volume; "" when the result is about the
-	// whole site) and Site the site it is for ("" is the unnamed site). Target is the other end of a copy.
-	What, Resource, Site, Target string
-	State, Reason                string
-	// Wrote says the pass rewrote a file; Restarted says it restarted the instance the file is on. Each is worth an event.
+	// What is the kind of thing that is kept ("backup"), and Resource which one of them (a volume; "" when the result is about the whole server).
+	// Target is the other end of a copy.
+	What, Resource, Target string
+	State, Reason          string
+	// Wrote says the pass wrote something back; Restarted says it restarted an instance. Each is worth an event.
 	Wrote, Restarted bool
 	// Detail is findings and notes for the log, and Err the cause, for the log. Neither is stored: errors from Incus can echo a credential, and a config
 	// value is the wrong place for one.
@@ -66,7 +70,6 @@ type Result struct {
 type Record struct {
 	What     string       `json:"what"`
 	Resource string       `json:"resource,omitempty"`
-	Site     string       `json:"site,omitempty"`
 	Target   string       `json:"target,omitempty"`
 	State    string       `json:"state"`
 	Reason   string       `json:"reason,omitempty"`
@@ -80,14 +83,13 @@ type Event struct {
 	Event    string       `json:"event"`
 	What     string       `json:"what"`
 	Resource string       `json:"resource,omitempty"`
-	Site     string       `json:"site,omitempty"`
 	At       instant.Time `json:"at"`
 }
 
-// EventsOf are the events a result says happened, at now: healed when it rewrote a file, restarted when it restarted the instance.
+// EventsOf are the events a result says happened, at now: healed when it wrote something back, restarted when it restarted an instance.
 func EventsOf(r Result, now time.Time) []Event {
 	var out []Event
-	ev := Event{What: r.What, Resource: r.Resource, Site: r.Site, At: instant.At(now)}
+	ev := Event{What: r.What, Resource: r.Resource, At: instant.At(now)}
 	if r.Wrote {
 		ev.Event = Healed
 		out = append(out, ev)
@@ -115,17 +117,17 @@ func KnownEvents(stored []Event) []Event {
 	var out []Event
 	for _, e := range stored {
 		if e.Event == Healed || e.Event == Restarted {
-			out = append(out, Event{Event: e.Event, What: e.What, Resource: e.Resource, Site: e.Site, At: e.At})
+			out = append(out, Event{Event: e.Event, What: e.What, Resource: e.Resource, At: e.At})
 		}
 	}
 	return Append(nil, out...)
 }
 
-type key struct{ what, resource, site, target string }
+type key struct{ what, resource, target string }
 
-func keyOf(r Result) key { return key{r.What, r.Resource, r.Site, r.Target} }
+func keyOf(r Result) key { return key{r.What, r.Resource, r.Target} }
 
-func keyOfRecord(r Record) key { return key{r.What, r.Resource, r.Site, r.Target} }
+func keyOfRecord(r Record) key { return key{r.What, r.Resource, r.Target} }
 
 // A Clock says how long each state has been true. The zero Clock is ready to use, and it is safe for several goroutines (a reconcile pass, the backup
 // scheduler, the status worker).
@@ -140,6 +142,17 @@ type Clock struct {
 	cur  map[key]Record
 	seed map[key]Record
 	seen map[key]bool
+	// ended are the kinds of thing a pass has ended over since the clock was made (EndPass); endedAll is a pass over every kind
+	ended    map[string]bool
+	endedAll bool
+}
+
+// Passed reports whether a pass over this kind of thing has ended since the clock was made. Before that, States says nothing about the kind (a seeded
+// entry is not shown until it is confirmed), so a reader that compares one look with the next must not take "not there" for "gone".
+func (c *Clock) Passed(what string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.endedAll || c.ended[what]
 }
 
 // Observe records what a pass found at now and returns the state record for it. changed says this is a transition: the thing is new, or its state or
@@ -153,7 +166,7 @@ func (c *Clock) Observe(r Result, now time.Time) (rec Record, changed bool) {
 	if !ok {
 		prev, ok = c.seed[k]
 	}
-	rec = Record{What: r.What, Resource: r.Resource, Site: r.Site, Target: r.Target, State: r.State, Reason: r.Reason, Since: instant.At(now)}
+	rec = Record{What: r.What, Resource: r.Resource, Target: r.Target, State: r.State, Reason: r.Reason, Since: instant.At(now)}
 	if ok && prev.State == r.State && prev.Reason == r.Reason {
 		if !prev.Since.IsZero() {
 			rec.Since = prev.Since
@@ -184,6 +197,15 @@ func (c *Clock) EndPass(whats ...string) {
 			}
 		}
 		return false
+	}
+	if len(whats) == 0 {
+		c.endedAll = true
+	}
+	for _, w := range whats {
+		if c.ended == nil {
+			c.ended = map[string]bool{}
+		}
+		c.ended[w] = true
 	}
 	for k := range c.cur {
 		if in(k.what) && !c.seen[k] {
@@ -226,7 +248,7 @@ func (c *Clock) States() []Record {
 	return out
 }
 
-// SortRecords puts records in the order a document lists them: by what, resource, site and target.
+// SortRecords puts records in the order a document lists them: by what, resource and target.
 func SortRecords(rs []Record) {
 	sort.Slice(rs, func(i, j int) bool {
 		a, b := rs[i], rs[j]
@@ -236,14 +258,24 @@ func SortRecords(rs []Record) {
 		if a.Resource != b.Resource {
 			return a.Resource < b.Resource
 		}
-		if a.Site != b.Site {
-			return a.Site < b.Site
-		}
 		return a.Target < b.Target
 	})
 }
 
-// Name is a record, or a result's thing, as a line says it: "derived/ingress-routes", "backup/lib -> nas".
+// Problem says whether a state is one somebody should hear about: a thing the daemon keeps and cannot (failing, or blocked), or a volume that has a copy
+// policy and is not copied (a skipped backup). A converged or drifted state is not, and a skipped state of anything else means there was nothing to keep.
+// The helper's health and the daemon's alerts both ask this, so "degraded by a state" and "a message was sent" are about the same things.
+func (r Record) Problem() bool {
+	switch r.State {
+	case Failing, Blocked:
+		return true
+	case Skipped:
+		return r.What == WhatBackup
+	}
+	return false
+}
+
+// Name is a record, or a result's thing, as a line says it: "backup/lib -> nas".
 func (r Record) Name() string { return Name(r.What, r.Resource, r.Target) }
 
 // Name joins what, resource and target the way a person reads them.
@@ -256,12 +288,4 @@ func Name(what, resource, target string) string {
 		name += " -> " + target
 	}
 	return name
-}
-
-// SiteName says a site for a person: the unnamed site is not an empty string.
-func SiteName(site string) string {
-	if site == "" {
-		return "the unnamed site"
-	}
-	return site
 }

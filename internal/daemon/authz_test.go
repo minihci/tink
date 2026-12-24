@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -10,8 +9,8 @@ import (
 
 	"github.com/minihci/tink/internal/authz"
 	"github.com/minihci/tink/internal/backuprun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
-	"github.com/minihci/tink/internal/resolve"
 	"github.com/minihci/tink/internal/volbackup"
 )
 
@@ -49,14 +48,11 @@ func daemonCert() api.Certificate {
 
 func opts(s *authzServer) AuthzOptions {
 	return AuthzOptions{
-		Server:    s,
-		Reconcile: true,
+		Server: s,
 		scope: func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error) {
 			return authz.Scope{
-				Status:    &authz.Volume{Project: "tink-helper", Pool: "default", Name: "helper-status"},
-				Copies:    []authz.Copy{{Source: authz.Volume{Project: "default", Pool: "default", Name: "lib"}, TargetPools: []string{"nas"}}},
-				Reconcile: true,
-				DNS:       []authz.Instance{{Project: "tink", Name: "dns"}},
+				Status: &authz.Volume{Project: "tink-helper", Pool: "default", Name: "helper-status"},
+				Copies: []authz.Copy{{Source: authz.Volume{Project: "default", Pool: "default", Name: "lib"}, TargetPools: []string{"nas"}}},
 			}, []string{"a note"}, nil
 		},
 	}
@@ -181,24 +177,18 @@ func TestCopiesAreWhatTheServerIsAskedForAndRemoteTargetsCreateNothingHere(t *te
 
 func TestAHelperDeclaredInAStackIsNarrowedForWhatItIsOnTheServer(t *testing.T) {
 	found := helper.Found{Project: "tink-helper", Name: "helper", StatusVolume: "fast/helper-status",
-		Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --remote host --reconcile-dns"}}
+		Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --remote host"}}
 	o, err := (HelperAuthz{}).optionsFor(&authzServer{}, found)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !o.Reconcile || o.Status == nil || *o.Status != (authz.Volume{Project: "tink-helper", Pool: "fast", Name: "helper-status"}) {
+	if o.Status == nil || *o.Status != (authz.Volume{Project: "tink-helper", Pool: "fast", Name: "helper-status"}) {
 		t.Errorf("options = %+v, status %+v", o, o.Status)
 	}
-	// a daemon that does not reconcile, and one that has no status volume: the rules are the narrower for it
-	found.Config["oci.entrypoint"] = "/usr/bin/tink daemon run --remote host"
+	// a daemon that has no status volume: the rules are the narrower for it
 	found.StatusVolume = ""
-	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Reconcile || o.Status != nil {
+	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Status != nil {
 		t.Errorf("options = %+v", o)
-	}
-	// a flag that only looks like it is not the flag
-	found.Config["oci.entrypoint"] = "/usr/bin/tink daemon run --reconcile-dns-extra"
-	if o, _ = (HelperAuthz{}).optionsFor(&authzServer{}, found); o.Reconcile {
-		t.Error("--reconcile-dns-extra is not --reconcile-dns")
 	}
 	found.StatusVolume = "no-slash"
 	if _, err := (HelperAuthz{}).optionsFor(&authzServer{}, found); err == nil {
@@ -228,47 +218,80 @@ func TestNarrowedMeansTinksScriptIsRoutedWhetherOrNotItIsCurrent(t *testing.T) {
 	}
 }
 
-func stampedInstance(project, name string, stamps map[string]string) api.Instance {
-	in := api.Instance{Name: name, Project: project}
-	in.Config = map[string]string{}
-	for k, v := range stamps {
-		in.Config[k] = v
+func TestWhatTheDaemonKeepsIsWhatTheComparisonWouldCompare(t *testing.T) {
+	got, err := keptOn(newDriftServer())
+	if err != nil {
+		t.Fatal(err)
 	}
-	return in
-}
-
-func TestTheDerivedScopeIsTheInstancesThatCarryAStampAndTheOnesThatRestart(t *testing.T) {
-	insts := []api.Instance{
-		stampedInstance("site", "sso", map[string]string{"user.tink.intent.derive.sso": `{"path":"/app/c.yml","render":"sso","restart":true}`}),
-		stampedInstance("site", "dns", map[string]string{"user.tink.intent.derive.hosts": `{"path":"/hosts","render":"dns","restart":false}`, resolve.RoleKey: "dns"}),
-		stampedInstance("site", "plain", map[string]string{"user.tink.offer.web.port": "80"}),
-		stampedInstance("site", "broken", map[string]string{"user.tink.intent.derive.x": `{"path":"relative","render":"caddy","restart":true}`}),
+	if len(got) != 1 || got[0] != (authz.Object{Kind: authz.KindInstance, Project: "default", Name: "web"}) {
+		t.Errorf("kept = %+v", got)
 	}
-	sc, notes := instanceScope(authz.Scope{Derived: true}, nil, insts, AuthzOptions{Derived: true})
-	if want := []authz.Instance{{Project: "site", Name: "dns"}, {Project: "site", Name: "sso"}}; !reflect.DeepEqual(sc.Files, want) {
-		t.Errorf("files = %v, want %v: an instance with no stamp, or with one that cannot be read, is not covered", sc.Files, want)
+	// every kind the comparison knows is one the rules know, by the same word
+	for _, kind := range []string{drift.KindInstance, drift.KindProfile, drift.KindStorageVolume, drift.KindNetwork, drift.KindNetworkACL} {
+		o := keptObject(drift.Object{Kind: kind, Project: "p", Pool: "pool", Name: "n"})
+		rules := authz.DaemonRules(authz.Scope{Kept: []authz.Object{o}})
+		found := false
+		for _, r := range rules {
+			found = found || (r.Entitlement == "can_edit" && !r.Prefix)
+		}
+		if !found {
+			t.Errorf("a kept %s gets no edit rule: %+v", kind, o)
+		}
 	}
-	if want := []authz.Instance{{Project: "site", Name: "sso"}}; !reflect.DeepEqual(sc.Restart, want) {
-		t.Errorf("restart = %v, want only the one whose stamp says so", sc.Restart)
-	}
-	if len(sc.DNS) != 0 {
-		t.Errorf("--reconcile-derived alone names the dns helper: %v", sc.DNS)
-	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "site/broken") || !strings.Contains(notes[0], "user.tink.intent.derive.x") {
-		t.Errorf("notes = %v, want one that names the stamp that cannot be read", notes)
-	}
-
-	// --reconcile-dns alone names the dns helper and no stamped file
-	sc, _ = instanceScope(authz.Scope{Reconcile: true}, nil, insts, AuthzOptions{Reconcile: true})
-	if len(sc.DNS) != 1 || len(sc.Files) != 0 || len(sc.Restart) != 0 {
-		t.Errorf("--reconcile-dns scope = %+v", sc)
+	if o := keptObject(drift.Object{Kind: drift.KindNetwork, Name: "br0"}); o.Project != "default" {
+		t.Errorf("a network is in the default project: %+v", o)
 	}
 }
 
-func TestAHelperThatRunsWithTheDerivedFlagIsNarrowedForIt(t *testing.T) {
-	found := helper.Found{Project: "tink-helper", Name: "helper", Config: map[string]string{"oci.entrypoint": "/usr/bin/tink daemon run --reconcile-derived --jobs /data"}}
-	o, err := (HelperAuthz{}).optionsFor(&authzServer{}, found)
-	if err != nil || !o.Derived || o.Reconcile {
-		t.Errorf("options = %+v, %v", o, err)
+// refreshServer is authzServer with one helper instance on it.
+type refreshServer struct {
+	*authzServer
+	helpers []api.Instance
+}
+
+func (s refreshServer) GetInstancesAllProjects(api.InstanceType) ([]api.Instance, error) {
+	return s.helpers, nil
+}
+
+func TestAnApplyKeepsTheRulesOfANarrowedCertificateCurrentAndTouchesNoOtherServer(t *testing.T) {
+	helperInst := api.Instance{Name: "helper", Project: "tink-helper", Status: "Running", InstancePut: api.InstancePut{Config: map[string]string{helper.MarkerKey: "2"}}}
+	kept := []authz.Object{{Kind: authz.KindInstance, Project: "default", Name: "web"}}
+	scope := func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error) {
+		return authz.Scope{Kept: kept}, nil, nil
+	}
+	az := HelperAuthz{scope: scope}
+
+	// not narrowed: nothing is read past the server's config, and nothing is written
+	plain := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{}}, helpers: []api.Instance{helperInst}}
+	if changed, err := az.Refresh(plain); changed || err != nil || plain.puts != 0 {
+		t.Errorf("a server that is not narrowed is left alone: %v %v, %d writes", changed, err, plain.puts)
+	}
+	// someone else's scriptlet
+	foreign := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{AuthzScriptletKey: "def authorize(d, o, e):\n    return True\n", AuthzRouteKey: "scriptlet"}}, helpers: []api.Instance{helperInst}}
+	if changed, err := az.Refresh(foreign); changed || err != nil || foreign.puts != 0 {
+		t.Errorf("a scriptlet tink did not write is left alone: %v %v", changed, err)
+	}
+
+	// narrowed, for nothing kept yet
+	s := refreshServer{authzServer: &authzServer{certs: []api.Certificate{daemonCert()}, cfg: map[string]string{}}, helpers: []api.Instance{helperInst}}
+	kept = nil
+	if _, err := ApplyAuthz(AuthzOptions{Server: s, scope: scope}); err != nil {
+		t.Fatal(err)
+	}
+	writes := s.puts
+	if changed, err := az.Refresh(s); changed || err != nil || s.puts != writes {
+		t.Errorf("rules that are current are not written again: %v %v", changed, err)
+	}
+	// an apply made an instance: the rules name it afterwards
+	kept = []authz.Object{{Kind: authz.KindInstance, Project: "default", Name: "web"}}
+	changed, err := az.Refresh(s)
+	if !changed || err != nil || s.puts != writes+1 || !strings.Contains(s.cfg[AuthzScriptletKey], `"instance:default/web", "can_edit"`) {
+		t.Errorf("the rules are rewritten for what is kept now: %v %v\n%s", changed, err, s.cfg[AuthzScriptletKey])
+	}
+	// narrowed, and no helper to say where its status volume is: nothing is guessed
+	s.helpers = nil
+	kept = nil
+	if changed, err := az.Refresh(s); changed || err != nil || s.puts != writes+1 {
+		t.Errorf("no helper, nothing rewritten: %v %v", changed, err)
 	}
 }

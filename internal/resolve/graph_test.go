@@ -290,3 +290,19 @@ func TestLevels_OrderWithinALevelIsKindThenNameWhateverTheInputOrder(t *testing.
 		}
 	}
 }
+
+// The message names both documents (#317): Incus keeps a project and an instance in different namespaces, so a reader does not expect the clash.
+func TestADuplicateNameSaysWhichTwoKindsCollide(t *testing.T) {
+	_, err := Levels([]Resource{
+		{Kind: KindStorageVolume, Name: "kuma", Pool: "default"},
+		{Kind: KindInstance, Name: "kuma"},
+	})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	for _, want := range []string{`duplicate resource name "kuma"`, "kind: storage-volume", "kind: instance", "unique across kinds"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q: %v", want, err)
+		}
+	}
+}

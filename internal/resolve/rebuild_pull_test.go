@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 )
@@ -71,7 +72,23 @@ func newPullServer() *pullServer {
 func TestPullingTheImageOfARebuildLeavesTheDownloadToTheServer(t *testing.T) {
 	host := newRegistry(t, nil)
 	imgs, digest := pushIndex(t, host, "team/app:1", "amd64", "arm64")
-	fp := want(t, imgs["amd64"]).Fingerprint
+	reg, err := lookupRegistryImage(remoteAt(host), "team/app:1", v1.Platform{OS: "linux", Architecture: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := reg.Fingerprint
+	if reg.Earlier != want(t, imgs["amd64"]).Earlier {
+		t.Fatalf("the lookup is of another image: %+v", reg)
+	}
+
+	t.Run("an image a server before 7.7 stored is found under the fingerprint it gave it then", func(t *testing.T) {
+		srv := newPullServer()
+		srv.local[reg.Earlier] = true
+		got, err := incusRebuildOps{server: srv, env: envFor(host)}.PullImage(context.Background(), "reg:team/app:1")
+		if err != nil || got != reg.Earlier || len(srv.pulled) != 0 {
+			t.Errorf("%q %v, pulled %v: it is local under the earlier fingerprint, and that is the one a rebuild must name", got, err, srv.pulled)
+		}
+	})
 
 	t.Run("an image the server already has is not pulled again", func(t *testing.T) {
 		srv := newPullServer()

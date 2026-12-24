@@ -235,7 +235,7 @@ func TestThePublisherReadsBackWhatItPublishedFromTheSamePlace(t *testing.T) {
 	connect := func(srv *publishServer) func() (incus.InstanceServer, error) {
 		return func() (incus.InstanceServer, error) { return srv, nil }
 	}
-	text, err := helper.Encode(helper.Status{Proto: helper.StatusProto, Version: "v1", States: []observe.Record{{What: "derived", Resource: "ingress-routes", State: "blocked", Reason: "r"}}})
+	text, err := helper.Encode(helper.Status{Proto: helper.StatusProto, Version: "v1", States: []observe.Record{{What: "drift", Resource: "web/app", State: "blocked", Reason: "r"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

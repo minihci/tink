@@ -244,7 +244,7 @@ func TestTheRecordedCommandCarriesMemoryCPUsAndDevices(t *testing.T) {
 	}
 }
 
-// A tmpfs is the disk device docs/docker-to-tink.md gives for --tmpfs, and tink import writes the same entry.
+// A tmpfs is the disk device docs/docker-to-tink.md gives for --tmpfs, and tink compose import writes the same entry.
 func TestTmpfsIncusDevice(t *testing.T) {
 	for _, c := range []struct{ path, size, want string }{
 		{"/cache", "64m", "t type=disk source=tmpfs: path=/cache size=64MiB"},
@@ -270,7 +270,7 @@ func TestTmpfsIncusDevice(t *testing.T) {
 	}
 }
 
-// Docker's host networking has no equivalent, and tink run says so as tink import does, instead of planning a NIC on a network called host.
+// Docker's host networking has no equivalent, and tink run says so as tink compose import does, instead of planning a NIC on a network called host.
 func TestBuildExplainsHostNetworking(t *testing.T) {
 	_, err := Build(Options{Name: "a", Image: "x", Network: "host"})
 	if err == nil || !strings.Contains(err.Error(), "--network host: "+HostNetworkAdvice) {

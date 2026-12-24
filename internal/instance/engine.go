@@ -28,8 +28,7 @@ import (
 // does it (cmd/incus/create.go's getImgInfo) -- read directly rather
 // than reimplemented from guesswork. Client config (remotes) is read via
 // cliconfig.LoadConfig, a real Go API for the same file `incus remote`
-// itself reads and writes -- see internal/bootstrap/registries.go for
-// the same reasoning applied to a read-only remote lookup.
+// itself reads and writes.
 //
 // The creation request carries the profiles, the ephemeral flag, spec.CreateConfig
 // and, when spec.RootDiskAtCreate is set, the root disk; the rest of the config
@@ -221,7 +220,7 @@ func ApplyConfig(server incus.InstanceServer, spec *Spec) error {
 }
 
 // StaleOwnedKeys are the keys of live that are owned and that declared does not carry, sorted. A prefix that ends in a dot owns every key under it
-// (user.tink.intent. owns every key tink derives from a stack: the stamps of every publish, of the site, of every derived file); one that does not owns that
+// (user.tink.intent. owns every key tink derives from a stack); one that does not owns that
 // one key and nothing built from its name. It is the whole of what "tink owns this" means: plan reports these as removals and ApplyConfig makes them, and both
 // ask here so they cannot disagree. A key that is owned by none is never returned, however absent from declared it is, and neither is a stamp
 // (ownership.IsStamp): those are written once or by a pass of their own, so a declared config never carries them.
@@ -271,11 +270,21 @@ func ensureManagedVolumes(server incus.InstanceServer, spec *Spec) error {
 			continue // already exists
 		}
 
+		config := spec.VolumeConfig
+		if spec.VolumeStamps != nil {
+			config = map[string]string{}
+			for k, v := range spec.VolumeConfig {
+				config[k] = v
+			}
+			for k, v := range spec.VolumeStamps(pool, name) {
+				config[k] = v
+			}
+		}
 		post := api.StorageVolumesPost{
 			Name:             name,
 			Type:             "custom",
 			ContentType:      "filesystem",
-			StorageVolumePut: api.StorageVolumePut{Config: spec.VolumeConfig},
+			StorageVolumePut: api.StorageVolumePut{Config: config},
 		}
 		if err := incusapi.BoundedDo(spec.OpTimeout, "creating volume "+pool+"/"+name, func() error { return server.CreateStoragePoolVolume(pool, post) }); err != nil {
 			return fmt.Errorf("creating managed volume %s/%s: %w", pool, name, err)
@@ -288,9 +297,7 @@ func ensureManagedVolumes(server incus.InstanceServer, spec *Spec) error {
 // Create() never starts the instance itself. Picks start-vs-restart from
 // current status rather than assuming Stopped, and retries on Incus's
 // own transient "instance is busy" rejection (its operation queue can
-// briefly reject a state change mid-transition); mirrors
-// internal/bootstrap.ensureRunning's own logic, reproduced here rather
-// than shared across packages.
+// briefly reject a state change mid-transition).
 func EnsureRunning(server incus.InstanceServer, name string) error {
 	return EnsureRunningWithin(server, name, 0)
 }

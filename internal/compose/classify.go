@@ -2,7 +2,7 @@ package compose
 
 // How each field of run.Options reaches the importer, or why it does not (#205).
 //
-// tink run and tink import share the translation (run.Build) but not the front door: the importer fills run.Options key by key from a compose
+// tink run and tink compose import share the translation (run.Build) but not the front door: the importer fills run.Options key by key from a compose
 // service. A flag added to tink run therefore never reaches import unless someone remembers, which is how devices, privileged and a tmpfs came to
 // be accepted by one and refused by the other. This table is the reminder that cannot be skipped: TestEveryRunOptionIsClassified walks run.Options
 // by reflection and fails on a field that is not here, so adding a flag to tink run forces the decision in the same change.
@@ -30,14 +30,15 @@ var optionClasses = map[string]optionClass{
 	"Pool":        {why: "the importer's own option (--pool), which is where managed volumes are made; not a compose key"},
 
 	"Socket":      {why: "where tink run connects; import writes a file and connects to nothing"},
-	"Project":     {why: "a site decision: the stack carries no project, the person names it where it is applied"},
-	"Network":     {why: "a site decision: a stack gets its own network (network: own), and host networking is refused with the way out (run.HostNetworkAdvice)"},
-	"IP":          {why: "a site decision: addresses come from the stack's network"},
-	"Profiles":    {why: "a site decision: which profiles an instance layers belong to the site, not to the app"},
+	"Project":     {why: "a decision for the person: the stack carries no project, the person names it where it is applied"},
+	"Network":     {why: "a decision for the person: the instances join the network of the profile they use, and host networking is refused with the way out (run.HostNetworkAdvice)"},
+	"IP":          {why: "a decision for the person: addresses come from the network the instance joins"},
+	"Profiles":    {why: "a decision for the person: which profiles an instance layers belong to the server, not to the app"},
 	"Rm":          {why: "run-only: an ephemeral instance is not something a stack keeps"},
 	"VM":          {why: "compose has no key for a virtual machine; the person who wants one edits the stack"},
 	"DryRun":      {why: "run-only: import never connects, and prints a file"},
 	"Out":         {why: "run-only: progress lines for a command that creates"},
+	"Stack":       {why: "run-only: the stack that tink run makes of the one instance it creates; import writes a stack file, and applying it is what stamps"},
 	"Settle":      {why: "run-only: how long tink run waits after a start before it checks that the process is still running; import creates nothing"},
 	"Memory":      {why: "not built: compose's mem_limit and deploy.resources.limits.memory have no file of the corpus using them yet; add the key when one does (the translation, run's -m, exists)"},
 	"CPUs":        {why: "not built: compose's cpus and deploy.resources.limits.cpus have no file of the corpus using them yet; add the key when one does (the translation, run's --cpus, exists)"},

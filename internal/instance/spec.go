@@ -35,6 +35,10 @@ type Spec struct {
 	// VolumeOwnerFromImage says VolumeConfig's owner is the image's user and not one --user named, so the lines about the volumes say so.
 	VolumeOwnerFromImage bool
 
+	// VolumeStamps, when set, is asked for the config a managed volume gets beside VolumeConfig when this run has to create it: the two ownership stamps of
+	// a volume made for a stack (`tink run` with a file), which must be on it from its creation request on. One that exists is not changed.
+	VolumeStamps func(pool, name string) map[string]string
+
 	// RootDiskAtCreate sends the root disk in Devices (the disk at path /) in the creation request itself, as `incus init --storage` does, instead of
 	// leaving it for ApplyConfig. Incus needs a root disk when it writes the instance record, and by default it is sent only the profiles, so profiles that
 	// carry none (a project's empty `default`) fail with "No root device could be found". It is for instances tink makes for its own purposes (the
@@ -48,7 +52,7 @@ type Spec struct {
 
 	// OwnedConfigPrefixes are config key prefixes that tink OWNS on the instance (a prefix that ends in a dot owns every key under it, one that does not owns
 	// that key alone; see StaleOwnedKeys): ApplyConfig removes every live key owned that Config does not carry. Everywhere else ApplyConfig only sets, and a key that is no longer declared is left alone; an owned prefix is the one place a key tink wrote is
-	// taken back when nothing derives it any more (the stamps of `kind: publish`, resolve/publishstamp.go). Empty for anything else.
+	// taken back when nothing derives it any more (resolve/ownedkeys.go). Empty for anything else.
 	OwnedConfigPrefixes []string
 
 	// StaleApplied, when set, is asked what the instance carries that tink applied before and the declaration no longer has: the config keys and the

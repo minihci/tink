@@ -24,7 +24,7 @@ import (
 //
 // What this does, and deliberately no more:
 //
-//   - Creates a missing ACL and updates one that differs. It never deletes an ACL, like every other kind.
+//   - Creates a missing ACL and updates one that differs.
 //   - Is server-global, exactly like kind: network. Incus resolves the project an ACL lives in with the same rule it uses for networks
 //     (project.NetworkProject): the default project, unless the project asked about has features.networks, which tink does not manage. So an ACL
 //     for a bridge is in the default project whatever project its instances are in, a `project:` here is a load error rather than something silently
@@ -87,9 +87,6 @@ func validateNetworkACL(r Resource) error {
 		if k == "" {
 			return fmt.Errorf("resource %q: config has an empty key", r.Name)
 		}
-	}
-	if r.DeriveIngress && r.Ingress != nil {
-		return fmt.Errorf("resource %q: derive_ingress and ingress: are exclusive: either tink works the ingress rules out from the publishes, or you write them", r.Name)
 	}
 	if err := validateACLRules(r.Name, "ingress", r.Ingress); err != nil {
 		return err
@@ -234,7 +231,7 @@ func planNetworkACL(server incus.InstanceServer, r Resource, stack string) (Plan
 		changes = append(changes, fmt.Sprintf("description: %q -> %q", current.Description, r.Description))
 	}
 	changes = append(changes, diffConfig(current.Config, r.Config, nil)...)
-	changes = append(changes, staleOwnedChangesUnder(ownedConfigPrefixes, current.Config, r.Config)...)
+	changes = append(changes, staleOwnedChanges(current.Config, r.Config)...)
 	if r.Ingress != nil {
 		changes = append(changes, diffACLRules("ingress", aclRules(current.Ingress), aclRules(r.Ingress))...)
 	}

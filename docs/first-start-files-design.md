@@ -29,7 +29,7 @@ It composes with what is already there, because `applyOne` plans each resource i
 A file is placed with its instance when:
 
 1. its `instance:` is an instance this stack declares, **and that instance is a container**. A virtual machine needs its agent running to take a file **[code]**, so it keeps today's behaviour;
-2. its declared content is known now (`content` or `source_path`, read at load): always true for `kind: file`;
+2. its declared content is known now (`content` or `from`, read at load): always true for `kind: file`;
 3. everything it waits for is the instance or another such file. A file that `depends_on` an exec, or on anything else that must have happened first, is left to its own turn. This is worked out to a fixed point: removing one file can make another ineligible;
 4. (added later) its path is not under a disk-device mount, or the mount is a custom volume it can be written into. See "Files under a mount".
 
@@ -131,7 +131,7 @@ On the lab host (project `e2e-lab`), the instance `ha-e2e` (Home Assistant 2026.
 
 #### The gap **[lab]**
 
-Found in the platform lab (the author's private lab notes). The sign-on helper's Authelia crash-looped on a bad config. Incus listed the container as `Running`, with a dead init (`Invalid PID -1`), and would not stop it. tink's corrected `configuration.yml` was pushed to the container and landed in `containers/tink_sso/rootfs/config/` (mtime 19:50:23), **under** the `/config` volume mount; the volume kept the old file (mtime 19:46:05). tink printed `file/sso-config: created`, the application kept reading the old file, and the way out was deleting the stateless instance by hand and letting tink recreate it with the file written into the volume first. It is the first-start hazard again: the instance's file API writes the root filesystem beneath the mount path whenever the mount is not in place, and it is not in place whenever the instance has no init, not only before the first start. The same applies to reading: `plan` compared the declared content with the copy beneath the mount, so it could say `no changes` about a file the application never sees.
+Found in the platform lab (the author's private lab notes). An Authelia instance crash-looped on a bad config. Incus listed the container as `Running`, with a dead init (`Invalid PID -1`), and would not stop it. tink's corrected `configuration.yml` was pushed to the container and landed in `containers/tink_sso/rootfs/config/` (mtime 19:50:23), **under** the `/config` volume mount; the volume kept the old file (mtime 19:46:05). tink printed `file/sso-config: created`, the application kept reading the old file, and the way out was deleting the stateless instance by hand and letting tink recreate it with the file written into the volume first. It is the first-start hazard again: the instance's file API writes the root filesystem beneath the mount path whenever the mount is not in place, and it is not in place whenever the instance has no init, not only before the first start. The same applies to reading: `plan` compared the declared content with the copy beneath the mount, so it could say `no changes` about a file the application never sees.
 
 #### What "not running" means **[code]**
 
@@ -166,7 +166,7 @@ The state is asked **only for a file under a mount**. A file outside every mount
   For the dead init the parenthesis reads `Incus lists it as Running but cannot find its init process: Invalid PID -1` (or `... reports no init process (pid -1)` when the server answers with a document).
 - Host directory, plan (`file/NAME: DEFERRED`, then a `warning:`) and apply (the same warning, then `file/NAME: deferred until the instance is running (see the warning above)`):
   `not written, because instance ha is not running (its status is Stopped) and /media/list.txt is at or under /media, a mounted host directory (device media): pushed now it would land beneath the mount, where the app never sees it, so it is left for the next apply that finds the instance running`.
-- A deferred file **does not fail the apply** and is not `BLOCKED`: the exit status is unchanged and the summary line gets `, N deferred` at its end, only when there is one. This is deliberate, and a decision to revisit: the apply's promise that an exit status of 0 means converged does not hold for a deferred file. Making it count as blocked is one line (`outDeferred` to `outBlocked` in `applyOne`).
+- A deferred file **does not fail the apply** and is not `BLOCKED`: the exit status is unchanged and the summary line gets `, N deferred` at its end, only when there is one. This is deliberate, and a decision to revisit: the apply's promise that an exit status of 0 means converged does not hold for a deferred file. Making it count as blocked is one line (`outDeferred` to `outBlocked` in `applyOne`). `tink plan` counts a deferred file as a change: its summary says `N deferred` and it exits 2.
 - If the instance's state changes between the plan and the push of one file, so that the push finds a mount it must not push beneath, it fails with that cause and the advice to run the apply again. It never pushes beneath the mount.
 
 #### `restart: true` is unchanged **[code]**
@@ -226,7 +226,7 @@ content: ...
 - A file that exists and is empty counts as present.
 - The default stays converge: a file without `seed` behaves as before.
 - It holds for each way a file is written: the instance's file API, a custom volume's when the instance is not running, and the placement before the first start. In that last case an image that ships the file keeps its own: the plan before the instance exists cannot see it, so the write looks first.
-- `seed` with `derive:` is a load error (a derived file is rewritten whenever the stacks change). A `check_output.equals` that names a seed file is a load error too: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
+- An `expect.equals` that names a seed file is a load error: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
 - A directory at the path is an error (`PATH on INSTANCE is a directory`), as it is for a file without `seed`. Before this slice an instance file read of a directory had no reader to close; it now says so.
 - Parent directories are made as for any file (above), so `/config/.storage/http` on a fresh volume works with `seed`.
 

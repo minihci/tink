@@ -21,6 +21,7 @@ import (
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/instance"
 	"github.com/minihci/tink/internal/ownership"
+	"github.com/minihci/tink/internal/working"
 )
 
 // createOne creates r. Every call that changes the server has a deadline (opbounds.go); where one kind takes several steps, each step has its own,
@@ -214,6 +215,13 @@ func createInstance(server incus.InstanceServer, r Resource, env volumeEnv) erro
 	}
 	// the stamps go in the creation request, so an instance never exists unstamped (and a crash between two calls cannot leave one)
 	spec.CreateConfig = ownership.With(nil, env.stack, addressOf(r))
+	// ...and so does the mark that says tink is working on it (internal/working): from the config write on, the instance carries a record that says it is
+	// declared running while it is still stopped, with its files being placed, and the daemon starts such an instance. A stack with no name writes no
+	// record, so the daemon never acts on what it makes and there is nothing to mark.
+	marked := env.stack != ""
+	if marked {
+		spec.CreateConfig = working.Mark(spec.CreateConfig, time.Now())
+	}
 	creating := *spec
 	creating.OpTimeout = env.limit(true)
 	s := scopedServer(server, r)
@@ -228,12 +236,25 @@ func createInstance(server incus.InstanceServer, r Resource, env volumeEnv) erro
 		place: func(f Resource) error {
 			return incusapi.BoundedDo(env.limit(false), "placing file/"+f.Name+" before the first start", func() error { return pr.place(f) })
 		},
-		start: func() error { return instance.EnsureRunningWithin(s, spec.Name, env.limit(false)) },
+		start: func() error {
+			if r.declaredStopped() {
+				return nil // created, configured, its files placed, and left for whoever starts it
+			}
+			return startInstance(s, spec.Name, spec.Ephemeral, env.limit(false))
+		},
 	}, pl.files())
 	if out := pr.outcome(names); env.report != nil && (len(out.Placed) > 0 || len(out.Skipped) > 0) {
 		env.report(r.Name, out)
 	}
-	return err
+	if err != nil || !marked {
+		return err // a creation that did not finish keeps its mark, which ends by itself
+	}
+	if err := incusapi.BoundedDo(env.limit(false), "clearing the mark on "+r.Name, func() error {
+		return incusapi.PatchInstanceConfig(server, r.Project, r.Name, working.Clear())
+	}); err != nil {
+		return fmt.Errorf("%s was created, but the mark that says tink is working on it could not be cleared, so the daemon leaves it alone for up to %s: %w", r.Name, working.For, err)
+	}
+	return nil
 }
 
 // updateInstance converges an already-existing instance's config/devices
@@ -259,9 +280,9 @@ func updateInstance(server incus.InstanceServer, r Resource, limit time.Duration
 		return err
 	}
 	if r.Restart {
-		return instance.EnsureRunningWithin(server, r.Name, limit)
+		return startInstance(server, r.Name, r.Ephemeral, limit)
 	}
-	// A stopped instance is planned a start (planInstance); EnsureRunning starts what is not running.
+	// A stopped instance is planned a start, and a running one that is declared stopped a stop (planInstance); EnsureRunning starts what is not running.
 	inst, err := incusapi.Bounded(limit, "checking "+r.Name+"'s state", func() (*api.Instance, error) {
 		inst, _, err := server.GetInstance(r.Name)
 		return inst, err
@@ -269,10 +290,30 @@ func updateInstance(server incus.InstanceServer, r Resource, limit time.Duration
 	if err != nil {
 		return fmt.Errorf("checking %s's state: %w", r.Name, err)
 	}
+	if r.declaredStopped() {
+		if inst.Status != "Running" {
+			return nil
+		}
+		return stopInstance(server, r.Name, limit)
+	}
 	if inst.Status != "Stopped" {
 		return nil
 	}
-	return instance.EnsureRunningWithin(server, r.Name, limit)
+	return startInstance(server, r.Name, r.Ephemeral, limit)
+}
+
+// stopInstance stops an instance that is declared stopped, the way `incus stop` does: a clean shutdown, with a minute for it.
+func stopInstance(server incus.InstanceServer, name string, limit time.Duration) error {
+	return incusapi.BoundedDo(limit, "stopping "+name, func() error {
+		op, err := server.UpdateInstanceState(name, api.InstanceStatePut{Action: "stop", Timeout: 60}, "")
+		if err != nil {
+			return fmt.Errorf("stopping %s (state: stopped): %w", name, err)
+		}
+		if err := op.Wait(); err != nil {
+			return fmt.Errorf("stopping %s (state: stopped): %w", name, err)
+		}
+		return nil
+	})
 }
 
 func updateOne(server incus.InstanceServer, r Resource, env volumeEnv) error {
@@ -377,21 +418,10 @@ func pushFile(server incus.InstanceServer, r Resource, limit time.Duration) erro
 	if err != nil {
 		return err
 	}
-	if r.Derive != "" {
-		// A derived file is read back: a write that did not take must not look like a name that is routed. (Before the restart, which would
-		// otherwise hide it.)
-		back, err := planPlacedFile(scopedServer(server, r), r)
-		if err != nil {
-			return fmt.Errorf("the write to %s on %s succeeded but reading it back failed: %w", r.Path, r.Instance, err)
-		}
-		if back.Action != ActionNone {
-			return fmt.Errorf("the write to %s on %s succeeded but the file does not hold what was written", r.Path, r.Instance)
-		}
-	}
 	if !r.Restart {
 		return nil
 	}
-	return instance.EnsureRunningWithin(scopedServer(server, r), r.Instance, limit)
+	return startInstance(scopedServer(server, r), r.Instance, false, limit)
 }
 
 // placeFile writes r.Content to r.Path inside r.Instance and does nothing more: no restart. It is what pushFile does first (through placeFileAt), and
