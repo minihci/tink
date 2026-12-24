@@ -924,11 +924,11 @@ func TestTheStampIsNotAnExtra(t *testing.T) {
 // Every key tink writes itself, intent or outcome, is refused in a declaration of every kind that has a config or properties; a fact is not.
 func TestNoKeyTinkWritesCanBeDeclaredForAnyKind(t *testing.T) {
 	written := []string{
-		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, ownership.IntentPrefix + "publish.web", backupmeta.PolicyKey,
+		ownership.Key, ownership.ResourceKey, ownership.AppliedKey, ownership.IntentPrefix + "mark.web", backupmeta.PolicyKey,
 		backupmeta.CopiedAt("nas"), backupmeta.StampVerifiedAt, backupmeta.MarkerCopyOf, triggerHashConfigKey("reload"), helper.MarkerKey, helper.StatusKey,
 		instance.KeyCommand,
 	}
-	facts := map[string]string{"user.tink.role": "ingress", "user.tink.leg.eth0": "serves", "user.tink.offer.web.port": "80", "user.tink.dns.zone": "example.org"}
+	facts := map[string]string{"user.tink.note": "the proxy", "user.tink.note.eth0": "the LAN side", "user.purpose": "ingress"}
 	for _, kind := range stampedKinds {
 		for _, k := range written {
 			r := stampedResource(kind)

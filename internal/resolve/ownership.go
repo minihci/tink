@@ -114,8 +114,8 @@ func withoutTinkState(config map[string]string) map[string]string {
 
 // validateStateKeys refuses, for every kind that has a config or an image's properties, any key that tink writes itself: intent (what it derives from
 // the stack: the owner stamp, the resource stamp, the applied record, the copy policy) and outcome (what ran: a copy's stamps, an exec's hash, the helper's
-// marker). A second source for such a key could only disagree with the first. Facts (user.tink.role and the rest of the short list in internal/ownership)
-// are a person's, and pass. To take over an object that already exists, adopt it.
+// marker). A second source for such a key could only disagree with the first. Any other key, under user.tink. or not, is a person's,
+// and passes. To take over an object that already exists, adopt it.
 func validateStateKeys(r Resource) error {
 	for _, m := range []struct {
 		field string

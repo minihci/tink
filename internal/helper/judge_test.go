@@ -122,12 +122,12 @@ func TestABlockedOrFailingReconcileDegradesAndASkippedOrConvergedOneDoesNot(t *t
 		health Health
 		line   string
 	}{
-		{"a blocked derived file", reconcile("derived", "ingress-routes", observe.Blocked), Degraded, "derived/ingress-routes is blocked: a fixed phrase"},
-		{"a failing derived file", reconcile("derived", "ingress-routes", observe.Failing), Degraded, "derived/ingress-routes is failing: a fixed phrase"},
-		{"a blocked dns reconcile", reconcile("dns", "", observe.Blocked), Degraded, "dns is blocked"},
-		{"a failing dns reconcile", reconcile("dns", "", observe.Failing), Degraded, "dns is failing"},
-		{"a skipped derived file is information: no stamped file, or the instance is not running", reconcile("derived", "ingress-routes", observe.Skipped), Healthy, ""},
-		{"a converged derived file", reconcile("derived", "ingress-routes", observe.Converged), Healthy, ""},
+		{"a blocked drifted object", reconcile("drift", "web/app", observe.Blocked), Degraded, "drift/web/app is blocked: a fixed phrase"},
+		{"a failing drifted object", reconcile("drift", "web/app", observe.Failing), Degraded, "drift/web/app is failing: a fixed phrase"},
+		{"a blocked reconcile without a resource", reconcile("pause", "", observe.Blocked), Degraded, "pause is blocked"},
+		{"a failing reconcile without a resource", reconcile("pause", "", observe.Failing), Degraded, "pause is failing"},
+		{"a skipped drifted object is information: no stamped file, or the instance is not running", reconcile("drift", "web/app", observe.Skipped), Healthy, ""},
+		{"a converged drifted object", reconcile("drift", "web/app", observe.Converged), Healthy, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := judged(t, func(s *Status) { s.States = []observe.Record{tc.rec} })
@@ -225,7 +225,7 @@ func TestEachKindOfProblemHasItsReasonItsSubjectAndADetailForAPerson(t *testing.
 	r := judged(t, func(s *Status) {
 		s.States = []observe.Record{
 			skipped("tenant/lib", "policy of a newer protocol"), failingCopy("lib", "nas", 7, t0.Add(-time.Hour)),
-			reconcile("derived", "ingress-routes", observe.Blocked), reconcile("dns", "", observe.Failing), reconcile("other", "x", observe.Blocked),
+			reconcile("drift", "web/app", observe.Blocked), reconcile("pause", "", observe.Failing), reconcile("other", "x", observe.Blocked),
 		}
 		s.LastJob = &LastJob{ID: "j3", State: "failed", FinishedAt: instant.At(t0.Add(-time.Minute))}
 		s.Draining = true
@@ -233,8 +233,8 @@ func TestEachKindOfProblemHasItsReasonItsSubjectAndADetailForAPerson(t *testing.
 	want := []struct{ reason, subject, detail string }{
 		{ReasonVolumeSkipped, "backup/tenant/lib", "tenant/lib is skipped: policy of a newer protocol"},
 		{ReasonCopyFailing, "backup/lib", "the copy of lib to nas is failing, 7 in a row"},
-		{ReasonReconcileBlocked, "derived/ingress-routes", "derived/ingress-routes is blocked: a fixed phrase"},
-		{ReasonReconcileFailing, "dns", "dns is failing: a fixed phrase"},
+		{ReasonReconcileBlocked, "drift/web/app", "drift/web/app is blocked: a fixed phrase"},
+		{ReasonReconcileFailing, "pause", "pause is failing: a fixed phrase"},
 		{ReasonReconcileBlocked, "other/x", "other/x is blocked: a fixed phrase"},
 		{ReasonJobFailed, "instance/tink-helper/helper", "the last job (j3) failed 1m ago"},
 		{ReasonDraining, "instance/tink-helper/helper", "draining: it is not starting new work"},

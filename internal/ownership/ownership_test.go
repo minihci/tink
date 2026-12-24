@@ -127,13 +127,11 @@ func TestTheStampIsIntent(t *testing.T) {
 func TestClassOfIsAPrefixTest(t *testing.T) {
 	for key, want := range map[string]Class{
 		// intent
-		"user.tink.intent.stack":          Intent,
-		"user.tink.intent.resource":       Intent,
-		"user.tink.intent.site":           Intent,
-		"user.tink.intent.publish.web":    Intent,
-		"user.tink.intent.derive.ingress": Intent,
-		"user.tink.intent.backup.policy":  Intent,
-		"user.tink.intent.applied":        Intent,
+		"user.tink.intent.stack":         Intent,
+		"user.tink.intent.resource":      Intent,
+		"user.tink.intent.mark.web":      Intent,
+		"user.tink.intent.backup.policy": Intent,
+		"user.tink.intent.applied":       Intent,
 		// outcomes
 		"user.tink.outcome.backup.copy.nas.copied-at": Outcome,
 		"user.tink.outcome.backup.verified-at":        Outcome,
@@ -141,11 +139,10 @@ func TestClassOfIsAPrefixTest(t *testing.T) {
 		"user.tink.outcome.helper":                    Outcome,
 		"user.tink.outcome.helper.status":             Outcome,
 		"user.tink.outcome.run.command":               Outcome,
-		// not tink's to classify: Incus's, a person's own (the keys the publishing of versions before 0.3 read are a person's now), and names that
-		// only look like a class
-		"user.tink.role":        Unclassified,
-		"user.tink.leg.eth0":    Unclassified,
-		"user.tink.dns.zone":    Unclassified,
+		// not tink's to classify: Incus's, a person's own (a key under user.tink. that is in neither class is a person's), and names that only
+		// look like a class
+		"user.tink.note":        Unclassified,
+		"user.tink.note.eth0":   Unclassified,
 		"volatile.uuid":         Unclassified,
 		"user.note":             Unclassified,
 		"user.tink.stack":       Unclassified,
@@ -169,7 +166,7 @@ func TestWhatACopyDropsIsTheOutcomesThePolicyAndTheAppliedRecord(t *testing.T) {
 		AppliedKey:                                    true,
 		Key:                                           false,
 		ResourceKey:                                   false,
-		"user.tink.role":                              false,
+		"user.tink.note":                              false,
 		"user.note":                                   false,
 	} {
 		if got := DroppedOnCopy(key, policy); got != want {
@@ -181,7 +178,7 @@ func TestWhatACopyDropsIsTheOutcomesThePolicyAndTheAppliedRecord(t *testing.T) {
 func TestOnlyTheKeysNotDerivedIntoAConfigAreStamps(t *testing.T) {
 	for key, want := range map[string]bool{
 		Key: true, ResourceKey: true, AppliedKey: true,
-		"user.tink.intent.site": false, "user.tink.intent.publish.web": false, "user.tink.intent.derive.ingress": false,
+		"user.tink.intent.mark": false, "user.tink.intent.mark.web": false,
 	} {
 		if got := IsStamp(key); got != want {
 			t.Errorf("IsStamp(%q) = %v, want %v", key, got, want)

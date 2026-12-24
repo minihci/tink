@@ -368,7 +368,7 @@ func TestASecretReferenceInAnEnvironmentDefaultIsExpanded(t *testing.T) {
 
 // A volume's secret rule is not bypassed by the filled result either: the resource is re-validated after it receives a default.
 func TestAFilledResourceIsValidatedLikeAWrittenOne(t *testing.T) {
-	d := &StackDefaults{Instance: &InstanceDefaults{Config: map[string]string{"user.tink.intent.publish.web": "{}"}}}
+	d := &StackDefaults{Instance: &InstanceDefaults{Config: map[string]string{"user.tink.intent.mark.web": "{}"}}}
 	_, err := ApplyDefaults([]Resource{{Kind: KindStack, Name: "s", Defaults: d}, {Kind: KindInstance, Name: "app"}})
 	if err == nil || !strings.Contains(err.Error(), "after the stack's defaults") {
 		t.Errorf("error = %v", err)

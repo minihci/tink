@@ -1,6 +1,6 @@
 # Design: an exec check that compares live output with a declared file
 
-**Status: describes what is built, 2026-10-13. Built** (#79) and **verified against a throwaway Headscale** with the four lab checks below. It closes the gap the Headscale lab found in getting a policy live ([identity-projector-design.md](identity-projector-design.md), "Experiments"). Claims are marked **[lab]**, **[code]** or **[verify]**.
+**Status: describes what is built, 2026-10-13. Built** (#79) and **verified against a throwaway Headscale** with the four lab checks below. It closes the gap a Headscale lab found in getting a policy live. Claims are marked **[lab]**, **[code]** or **[verify]**.
 
 ## The gap
 
@@ -49,7 +49,7 @@ Rules:
 
 - **`triggers` that name a file** (re-run when the file's declared content changes). Small, and it fits the stored-hash mechanism. But it only remembers that the command ran: if the live policy is changed by hand it stays wrong, and a failed first run is hard to tell from a success. It is the guard the code says to avoid where a live one is possible.
 - **A shell script as the check.** The image has no shell. Adding one is not tink's call.
-- **A `kind: policy` for Headscale.** Engine-specific. The mechanism is general (any engine with a get/set pair: a proxy's loaded config, a directory's seeded content), and a role-level kind can wrap it later, as the second step.
+- **A `kind: policy` for Headscale.** Engine-specific. The mechanism is general (any engine with a get/set pair: a proxy's loaded config, a directory's seeded content), and a kind of its own could wrap it later.
 - **Sending a signal** (file mode). Needs a process on the host that can signal; tink under `--remote` has none **[lab]**.
 
 ## What it buys

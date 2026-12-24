@@ -4,7 +4,7 @@
 
 ## What it is for
 
-A bridge can be isolated by one ACL that lets only the ingress helper reach a published port. Until now the stack could name that ACL (`security.acls` on a network or a NIC) but not say what it contains, and the one tool for a command tink has no kind for, `kind: incus`, is argv for the *local* CLI and is blocked under `--remote` **[docs]** [`remote.md`](remote.md). An ACL is an ordinary API object, so this kind works from a laptop with `--remote`, like `kind: network`.
+A bridge can be isolated by one ACL that lets only a reverse proxy reach one port of the apps on it. Until now the stack could name that ACL (`security.acls` on a network or a NIC) but not say what it contains, and the one tool for a command tink has no kind for, `kind: incus`, is argv for the *local* CLI and is blocked under `--remote` **[docs]** [`remote.md`](remote.md). An ACL is an ordinary API object, so this kind works from a laptop with `--remote`, like `kind: network`.
 
 An ACL does nothing until something names it: creating one changes no traffic. That is why it is safe to apply first, and why the order below matters.
 
@@ -24,10 +24,10 @@ and the same as a stack file:
 ```yaml
 kind: network-acl
 name: svclab0-in
-description: only the ingress helper may reach the apps on svclab0
+description: only the proxy may reach the apps on svclab0
 ingress:
   - action: allow
-    source: 198.51.100.221/32          # the ingress helper's address; a bridge ACL takes CIDRs, not names
+    source: 198.51.100.221/32          # the proxy's address; a bridge ACL takes CIDRs, not names
     protocol: tcp
     destination_port: 8123
     state: enabled                   # the default; written here only to match the recipe
@@ -106,7 +106,7 @@ The reason: Incus applies these as a live change to its own firewall chains, not
 - **Present and different:** `would update`, with a line for each difference, so a plan shows *which* rule:
 
   ```
-  description: "old" -> "only the ingress helper may reach the apps on svclab0"
+  description: "old" -> "only the proxy may reach the apps on svclab0"
   config.user.owner: "" -> "smarthome"
   ingress rule 1: add (action=allow source=198.51.100.5/32 protocol=tcp destination_port=1883 state=enabled)
   ingress rule 2 (in the live list): remove (action=reject source=10.0.0.0/8 state=enabled)
@@ -114,34 +114,14 @@ The reason: Incus applies these as a live change to its own firewall chains, not
   ```
 
   A rule is *added* (its index in your list), *removed* (its index in the live list), or *changed* (the fields that differ, at its index in your list). Rules that match are found as a longest common subsequence, so inserting one rule in the middle is one `add`, and not a change to every rule after it. Indices count from 0, as Incus's own error messages do.
-- **Never deletes an ACL, but does converge its rules.** Two different things. The ACL *object* is never deleted: one the stack no longer declares stays, and the extras report ([`plan-extras.md`](plan-extras.md)) covers instances, profiles, storage volumes, networks and projects but not ACLs, so it is not mentioned either. The *rules inside* an ACL the stack declares are converged, not just reported: a rule you add is added, and a rule that is live and not in the stack, or that you drop from the stack, is **removed** on apply **[lab]**. Removing a rule from the YAML therefore removes it from the firewall.
+- **Its rules are converged, not just reported.** A rule you add is added, and a rule that is live and not in the stack, or that you drop from the stack, is **removed** on apply **[lab]**. Removing a rule from the YAML therefore removes it from the firewall. The ACL object itself is another matter: one the stack no longer declares is not covered by the extras report ([`plan-extras.md`](plan-extras.md)), which lists instances, profiles, storage volumes, networks and projects.
 
 ### Rules are a list, in order
 
 - **The order you write is the order sent and stored**, and it is compared as an ordered list. The same rules in another order are one `update`, reported as `ingress: rules reordered (the same 2; ...)`.
 - **A reorder does not change filtering.** Incus applies `drop` rules, then `reject`, then `allow`, whatever the list order, and then the default for the direction **[docs]**; reject rules still came before an allow-everything rule when it was listed last **[verified]** (an ACL with five `reject` rules for private ranges and a final `allow` for everything, attached to a container's NIC, blocked ten private targets from inside it and left the public endpoints open; Incus 7.5.1, 2026-10-12). The order is kept because the stored list is what `incus network acl show` prints, and a diff against the YAML should read the same; and because a rule in state `logged` takes its log name from its index **[code]**.
-- **A direction you declare is the whole list for it.** A live rule the stack does not list is removed on apply: a stale `allow` left in a firewall is the drift this kind exists to catch. A direction you leave out (no `ingress:` at all) is **not managed** and its live rules are untouched; `ingress: []` declares "none". This is a different thing from deleting an ACL, which tink does not do. **[lab]** A rule added to a live ACL by hand was named by `plan` as `remove`, apply removed it, and the next plan said `no changes`.
+- **A direction you declare is the whole list for it.** A live rule the stack does not list is removed on apply: a stale `allow` left in a firewall is the drift this kind exists to catch. A direction you leave out (no `ingress:` at all) is **not managed** and its live rules are untouched; `ingress: []` declares "none". **[lab]** A rule added to a live ACL by hand was named by `plan` as `remove`, apply removed it, and the next plan said `no changes`.
 - **A rule has no identity of its own** in Incus, so there is no "this rule changed" beyond the fields that differ at a position.
-
-## Rules derived from the publishes
-
-**Status: built (the first piece of the derive stage, #177 and #130); unit-tested, and run on a local Incus 7.5.1 server on 2026-10-22 (L-2026-10-21b).** Six stacks with a bridge and an ACL each were brought up from nothing with `derive_ingress: true`, all 32 checks of the herd test passed, a second plan said no changes, and removing a publish removed its rule.
-
-```yaml
-kind: network-acl
-name: tink-vault-in
-description: only the ingress helper may reach the vault app
-derive_ingress: true          # the ingress rules are not written here
-```
-
-With `derive_ingress: true` the ingress rules are not written in the file; `tink plan` and `tink plan apply` work them out before anything is planned (`internal/derive`, the fifth pass of `prepare`) and then treat them as if they had been written. They are the `acl` rendering of `tink join` ([join.md](join.md)): for each app of the stack that a `kind: publish` shows, one rule that lets the ingress helper's addresses reach the app's port, on the ACL attached to the network the app's NIC is on. Several publishes of one port are one rule. `plan` says what it derived: `network-acl/tink-vault-in: 1 ingress rule(s) derived from the publishes vault`.
-
-- **The direction is always declared.** An ACL that nothing is published through gets `ingress: []`, not a missing list. A missing list means "not managed", so a publish that was removed would leave its rule in the firewall; this way the rule goes with the publish (the herd test removed one: the route, the sign-on rule, the dns record, the stamp and the rule were all gone, and the other names kept answering).
-- **It reads the platform from the server and the apps from the stack.** The ingress helper's legs and addresses, the dns and sign-on helpers, and the profiles come from the server (the instances that state a role, with the publishes left out); the stack's own instances, networks and publishes come from the files and win over the server's copy. Another stack's apps are not read, so a fault in one of them cannot stop this stack from being planned. The platform has to be applied first: with no ingress helper on the server there is nothing to derive from, and `plan` fails and names what is missing (the join's findings that are errors).
-- **A network that two stacks use should not name such an ACL in only one of them.** The rules are those of the stack being planned, and the other stack's rules would be removed as stale. Give each stack its own bridge (#177), or write the rules.
-- **Exclusive with `ingress:`.** Writing both is a load error. `egress:` is not derived and is written as usual.
-- **It is stamped on the ACL** (#273, the second part): `user.tink.intent.derive.ingress: {"render":"acl"}`, so that whatever keeps the site converged later (the daemon, #271) can tell from the server that this ACL derives its rules. The stamp is a marker and not a copy of the rules: the apps, their publish stamps and the ingress helper's addresses are on the server already. It is derived from `derive_ingress: true`, written with the ACL (also when it is created), and removed by `plan apply` when the stack no longer says so, as a planned change; only keys under `user.tink.intent.derive.` are ever removed, and a stack that declares one in the ACL's `config:` is refused. Nothing reads it yet. Run live on a local Incus 7.5.1 on 2026-10-27 (L-2026-10-27a): an ACL that derives was applied with the stamp on it beside the ownership stamp, a second plan said no changes, and dropping `derive_ingress` removed the stamp and left the ownership stamp; not run live with apps whose rules it derives (the stamp does not depend on them). See [join.md](join.md#the-stamp-of-a-derived-file).
-- **Only the ingress rules.** The bridge, the address on the app's NIC and the attaching of the ACL are written by hand, or derived for a stack that says `network: own` ([network.md](network.md#a-bridge-of-the-stacks-own)), which also makes an ACL like this one.
 
 ## Checked when the file is loaded
 
@@ -167,7 +147,7 @@ So `project:` on a `kind: network-acl` is a load error, not something silently i
 
 ## What has been run
 
-**[lab]** 2026-10-13, tink `df6b15c` run from a Mac against the lab host with `--remote`, on the lab bridge `svclab0` (which had running instances on it), with the stack in the recipe section (the allowed source was the lab's ingress helper). The checks and the raw output stay in the author's private notes.
+**[lab]** 2026-10-13, tink `df6b15c` run from a Mac against the lab host with `--remote`, on the lab bridge `svclab0` (which had running instances on it), with the stack in the recipe section (the allowed source was the lab's reverse proxy). The checks and the raw output stay in the author's private notes.
 
 | Check | Observed |
 |---|---|
@@ -177,10 +157,10 @@ So `project:` on a `kind: network-acl` is a load error, not something silently i
 | behaviour | the same as the hand-run recipe: the allowed source open, two sources on another bridge blocked after about 1.1 s, a source on the same bridge open, and the path through the reverse proxy and the sign-in service kept working |
 | drift: a rule added by hand | `plan` named it (`ingress rule 1 (in the live list): remove (...)`); apply removed it; the blocked source was blocked again; `plan` said `no changes` |
 | a rule added to the stack | `plan`: `ingress rule 1: add (...)`; apply added it, in order; `plan` said `no changes` |
-| that rule dropped again | apply removed it: **the ACL's rule list is converged, and the ACL object is not deleted** |
+| that rule dropped again | apply removed it: **the ACL's rule list is converged** |
 
-The lab cleaned up by hand afterwards (unset the two keys on the bridge, deleted the ACL), because tink does not delete.
+The lab cleaned up by hand afterwards (unset the two keys on the bridge, deleted the ACL).
 
 ## Not in this kind
 
-Address sets, OVN ACLs and their selectors, `tink export` of ACLs, rendering ACLs from other documents (a later feature), and deleting anything. Unchanged from the design note: whether a typo in a CIDR should be caught at load, and whether the removal of a rule or an ACL should one day be allowed once tink can say it owns what it created (#138).
+Address sets, OVN ACLs and their selectors, and `tink export` of ACLs. Unchanged from the design note: whether a typo in a CIDR should be caught at load.

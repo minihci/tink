@@ -87,7 +87,6 @@ the remote, with what the helper said, and the registry is not then asked anonym
 
 | Command or resource | Why | What happens |
 |---|---|---|
-| `tink deploy` | It provisions the machine it runs on (instances, registries, the daemon's own configuration). | Refuses, naming the remote. |
 | `tink daemon run` | It is a client of the server like any other command. | Works under a remote; that is how the helper runs, as a client of its own host. |
 | `kind: incus` resources | They are argv for the **local** `incus` CLI, often with local paths, against that CLI's own default remote, which is not the remote tink was told to manage. | The resource is **BLOCKED** with the reason; the rest of the stack plans and applies. |
 

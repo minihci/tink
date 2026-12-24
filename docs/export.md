@@ -28,8 +28,7 @@ An Incus instance carries about twenty-five config keys for every one a person s
 | `user.tink.intent.stack` and `user.tink.intent.resource` (the ownership stamps, on the project, a volume or the instance) | never written, for any kind: they say which stack made the object and what it was made for, which a stack does not declare, and `validate` refuses them in `config:` ([ownership.md](ownership.md)) |
 | `user.tink.outcome.run.command` | not config: written as a `# created by:` comment |
 | every other key under `user.tink.intent.` or `user.tink.outcome.` (an exec's `trigger-hash`, the helper's marker, status and pointer keys, a volume's copy and verification stamps) | never written, for any kind: they record what tink derived or what ran on this server, which no stack declares ([glossary](glossary.md#key-classes)) |
-| the facts (`user.tink.role`, `user.tink.leg.<nic>`, `user.tink.offer.<name>.*`, `user.tink.dns.zone`) | kept: a person set them |
-| `user.tink.intent.publish.<name>` (a stamp of a `kind: publish`) | not config: written as a `kind: publish` document (`name`, `instance`, `offer`, `allow`) after the instances, because `plan` derives the stamps back from it and removes any it does not derive. A stamp that cannot be read is left out with a note, and the export then does not verify |
+| any other `user.*` key, under `user.tink.` or not | kept: a person set it |
 | a custom volume an instance's disk device attaches | a `kind: storage-volume`, in the same project and pool |
 | a volume's other config (`initial.uid`, `size`...) | the volume's `config:` ([resolver-architecture.md](resolver-architecture.md#update-2026-10-09-a-volumes-own-settings)); tink's own keys and `volatile.*` stay out |
 | a volume's `snapshots.schedule` / `snapshots.expiry` | a `backup: {snapshots: ...}` block |

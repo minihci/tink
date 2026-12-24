@@ -271,9 +271,9 @@ func TestTheDocumentsTinkWritesHaveNoUnderscoreKeys(t *testing.T) {
 		States: []observe.Record{
 			{What: "backup", Resource: "lib", State: "skipped", Reason: "x", Since: when},
 			{What: "backup", Resource: "lib", Target: "t", State: "failing", Reason: "r", Since: when, FailedAt: when, Failures: 2},
-			{What: "derived", Resource: "ingress-routes", State: "failing", Reason: "r", Since: when},
+			{What: "drift", Resource: "web/app", State: "failing", Reason: "r", Since: when},
 		},
-		Events:  []observe.Event{{Event: "healed", What: "derived", Resource: "ingress-routes", At: when}},
+		Events:  []observe.Event{{Event: "healed", What: "drift", Resource: "web/app", At: when}},
 		LastJob: &helper.LastJob{ID: "j", State: "failed", FinishedAt: when}, Running: 1, Queued: 2, Draining: true,
 		Remotes: []helper.Remote{{Name: "host", Addr: "https://192.0.2.10:8443", Project: "default"}}}
 	stored, err := helper.Encode(status)

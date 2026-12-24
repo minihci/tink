@@ -104,7 +104,7 @@ func TestTheWayToTheAPIIsChosenFromTheBridgeAndTheListener(t *testing.T) {
 		{name: "a managed bridge and a wildcard listener", listen: ":8443", net: tink0, want: viaNetwork, remote: "https://192.0.2.1:8443", note: "over the network"},
 		{name: "0.0.0.0 is a wildcard", listen: "0.0.0.0:8443", net: tink0, want: viaNetwork, remote: "https://192.0.2.1:8443"},
 		{name: "[::] is a wildcard", listen: "[::]:8443", net: tink0, want: viaNetwork, remote: "https://192.0.2.1:8443"},
-		{name: "a listener on exactly the bridge's address (what tink deploy sets)", listen: "192.0.2.1:9443", net: tink0, want: viaNetwork, remote: "https://192.0.2.1:9443"},
+		{name: "a listener on exactly the bridge's address (the bridge only)", listen: "192.0.2.1:9443", net: tink0, want: viaNetwork, remote: "https://192.0.2.1:9443"},
 		{name: "the stated default is auto", listen: ":8443", net: tink0, via: "", want: viaNetwork, remote: "https://192.0.2.1:8443"},
 		{name: "auto said out loud", listen: ":8443", net: tink0, via: APIViaAuto, want: viaNetwork, remote: "https://192.0.2.1:8443"},
 		{name: "the network is the default profile's NIC", listen: ":8443", net: tink0, profileNIC: map[string]string{"type": "nic", "network": "tink0"}, want: viaNetwork, remote: "https://192.0.2.1:8443"},

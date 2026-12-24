@@ -131,7 +131,7 @@ On the lab host (project `e2e-lab`), the instance `ha-e2e` (Home Assistant 2026.
 
 #### The gap **[lab]**
 
-Found in the platform lab (the author's private lab notes). The sign-on helper's Authelia crash-looped on a bad config. Incus listed the container as `Running`, with a dead init (`Invalid PID -1`), and would not stop it. tink's corrected `configuration.yml` was pushed to the container and landed in `containers/tink_sso/rootfs/config/` (mtime 19:50:23), **under** the `/config` volume mount; the volume kept the old file (mtime 19:46:05). tink printed `file/sso-config: created`, the application kept reading the old file, and the way out was deleting the stateless instance by hand and letting tink recreate it with the file written into the volume first. It is the first-start hazard again: the instance's file API writes the root filesystem beneath the mount path whenever the mount is not in place, and it is not in place whenever the instance has no init, not only before the first start. The same applies to reading: `plan` compared the declared content with the copy beneath the mount, so it could say `no changes` about a file the application never sees.
+Found in the platform lab (the author's private lab notes). An Authelia instance crash-looped on a bad config. Incus listed the container as `Running`, with a dead init (`Invalid PID -1`), and would not stop it. tink's corrected `configuration.yml` was pushed to the container and landed in `containers/tink_sso/rootfs/config/` (mtime 19:50:23), **under** the `/config` volume mount; the volume kept the old file (mtime 19:46:05). tink printed `file/sso-config: created`, the application kept reading the old file, and the way out was deleting the stateless instance by hand and letting tink recreate it with the file written into the volume first. It is the first-start hazard again: the instance's file API writes the root filesystem beneath the mount path whenever the mount is not in place, and it is not in place whenever the instance has no init, not only before the first start. The same applies to reading: `plan` compared the declared content with the copy beneath the mount, so it could say `no changes` about a file the application never sees.
 
 #### What "not running" means **[code]**
 
@@ -226,7 +226,7 @@ content: ...
 - A file that exists and is empty counts as present.
 - The default stays converge: a file without `seed` behaves as before.
 - It holds for each way a file is written: the instance's file API, a custom volume's when the instance is not running, and the placement before the first start. In that last case an image that ships the file keeps its own: the plan before the instance exists cannot see it, so the write looks first.
-- `seed` with `derive:` is a load error (a derived file is rewritten whenever the stacks change). A `check_output.equals` that names a seed file is a load error too: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
+- A `check_output.equals` that names a seed file is a load error: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
 - A directory at the path is an error (`PATH on INSTANCE is a directory`), as it is for a file without `seed`. Before this slice an instance file read of a directory had no reader to close; it now says so.
 - Parent directories are made as for any file (above), so `/config/.storage/http` on a fresh volume works with `seed`.
 

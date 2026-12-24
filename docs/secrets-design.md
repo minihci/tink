@@ -31,8 +31,6 @@ Tink had no story for secrets, and the real stack it runs already needed one:
 - `kind: file` always pushes with mode `0644`; for an instance created in the same apply it is placed before the instance's first start (see "Update, 2026-10-13: files are placed before an instance's first start" in [resolver-architecture.md](resolver-architecture.md)), otherwise after the instance has started. **[code]** *(why file content cannot carry a secret yet)*
 - `tink run --env K=V` writes the value into `environment.*`, and so passes it on a command line. **[code]**
   *(documented as not for secrets)*
-- `tink deploy` passes the image-registry token to `incus remote add --token` on a command line. **[code]**
-  *(separate, existing; tracked on its own)*
 - Errors from Incus or its drivers can echo values (R5 is a live example). **[verified]** *(the redactor is a net for this)*
 
 ## Threat model, stated plainly
@@ -107,7 +105,6 @@ An adversarial review of the first version of this document against the code fou
 | Defer `kind: secret`: collides in the global name map with instances, needs new cases in many switches, and cross-resource checks per-resource `Validate` cannot do | **Deferred.** An unset or misspelled reference gives the same BLOCKED outcome without it; `set --generate` covers generation. |
 | Silent YAML field drops | `KnownFields(true)`. |
 | A missing `secrets.yaml` opens empty, so a wrong directory reports everything "unset" | `Store.Exists()`; "no secret store at PATH (wrong directory?)" is its own message. |
-| Existing argv leak in `tink deploy` | Out of scope; spun off as its own task. |
 | Several [verified] claims had no evidence in the repo | The [appendix](#appendix-how-the-claims-were-verified) records the commands. |
 
 Considered and **not** taken: dropping `reveal` (kept: it is how a value is recovered, and it is plainly named) and the extra

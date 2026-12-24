@@ -295,24 +295,24 @@ func TestADrainingHelperIsDegradedAndSaysHowToEndIt(t *testing.T) {
 	}
 }
 
-// The states of what the daemon keeps (a derived file that is blocked, say) are judged like the volumes' copies: a blocked or failing one makes the helper
+// The states of what the daemon keeps (a drifted object that is blocked, say) are judged like the volumes' copies: a blocked or failing one makes the helper
 // degraded. This replaced a test that said they were not judged yet; it is changed on purpose, by the health work.
 func TestHealthJudgesTheReconcileStatesAsWellAsTheBackupStates(t *testing.T) {
 	reconcileOnly := fresh(func(s *Status) {
-		s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Blocked, Reason: "the file is not there", Since: instant.At(t0.Add(-time.Hour))}}
+		s.States = []observe.Record{{What: "drift", Resource: "web/app", State: observe.Blocked, Reason: "the file is not there", Since: instant.At(t0.Add(-time.Hour))}}
 	})
-	if r := Evaluate(found("Running", reconcileOnly), t0); r.Health != Degraded || !strings.Contains(r.Summary(), "derived/ingress-routes is blocked: the file is not there") {
-		t.Errorf("a blocked derived file: %s %v", r.Health, r.Details())
+	if r := Evaluate(found("Running", reconcileOnly), t0); r.Health != Degraded || !strings.Contains(r.Summary(), "drift/web/app is blocked: the file is not there") {
+		t.Errorf("a blocked drifted object: %s %v", r.Health, r.Details())
 	}
 	both := fresh(func(s *Status) {
 		s.States = []observe.Record{
-			{What: "derived", Resource: "ingress-routes", State: observe.Failing, Reason: "r"},
+			{What: "drift", Resource: "web/app", State: observe.Failing, Reason: "r"},
 			skipped("lib", "policy of a newer protocol"), failingCopy("lib", "nas", 2, t0.Add(-time.Hour)),
 		}
 	})
 	r := Evaluate(found("Running", both), t0)
 	if r.Health != Degraded || !strings.Contains(r.Summary(), "lib is skipped: policy of a newer protocol") || !strings.Contains(r.Summary(), "the copy of lib to nas is failing, 2 in a row") ||
-		!strings.Contains(r.Summary(), "derived/ingress-routes is failing: r") {
+		!strings.Contains(r.Summary(), "drift/web/app is failing: r") {
 		t.Errorf("%s: %s", r.Health, r.Summary())
 	}
 }
@@ -325,7 +325,7 @@ func TestAnEventIsAChangeTheHeartbeatDoesNotHaveToWaitFor(t *testing.T) {
 		t.Fatal("the first publish always writes")
 	}
 	r.now = r.now.Add(time.Minute)
-	s.Events = []observe.Event{{Event: observe.Healed, What: "derived", Resource: "ingress-routes", At: instant.At(r.now)}}
+	s.Events = []observe.Event{{Event: observe.Healed, What: "drift", Resource: "web/app", At: instant.At(r.now)}}
 	if wrote, _ := r.p.Publish(s); !wrote {
 		t.Error("a healed event must be written at once")
 	}
@@ -336,7 +336,7 @@ func TestAnEventIsAChangeTheHeartbeatDoesNotHaveToWaitFor(t *testing.T) {
 }
 
 func TestLoadReadsTheStoredDocumentAndSaysSoWhenItCannotBeRead(t *testing.T) {
-	text, err := Encode(Status{Proto: StatusProto, States: []observe.Record{skipped("lib", "x")}, Events: []observe.Event{{Event: observe.Restarted, What: "derived"}}})
+	text, err := Encode(Status{Proto: StatusProto, States: []observe.Record{skipped("lib", "x")}, Events: []observe.Event{{Event: observe.Restarted, What: "drift"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

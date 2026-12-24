@@ -169,15 +169,15 @@ func TestPlanSaysWhatAProjectKeepsAndNotTheFeatureFlagsIncusFilledIn(t *testing.
 func TestEveryKindReportsAnUndeclaredFactAndNeverTheKeysTinkWrote(t *testing.T) {
 	live := func() map[string]string {
 		return map[string]string{
-			"user.tink.role":                              "ingress", // a fact, set by hand
+			"user.tink.note":                              "ingress", // a fact, set by hand
 			"user.tink.intent.stack":                      "lab",
-			"user.tink.intent.publish.web":                "{}",
+			"user.tink.intent.mark.web":                   "{}",
 			"user.tink.outcome.backup.copy.nas.copied-at": "x",
 			"user.tink.outcome.helper.status":             "{}",
 			"volatile.idmap.last":                         "[]",
 		}
 	}
-	want := []string{"user.tink.role"}
+	want := []string{"user.tink.note"}
 	for _, c := range []struct {
 		r Resource
 		s *kindsServer
@@ -198,7 +198,7 @@ func TestEveryKindReportsAnUndeclaredFactAndNeverTheKeysTinkWrote(t *testing.T) 
 		t.Errorf("instance: Config = %v, want %v", e.Config, want)
 	}
 	// a fact the stack declares is no extra
-	if e := undeclaredExtras(Resource{Config: live()}, Resource{Config: map[string]string{"user.tink.role": "ingress"}}); !e.Empty() {
+	if e := undeclaredExtras(Resource{Config: live()}, Resource{Config: map[string]string{"user.tink.note": "ingress"}}); !e.Empty() {
 		t.Errorf("a declared fact is not an extra: %+v", e)
 	}
 }

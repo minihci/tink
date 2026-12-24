@@ -353,11 +353,9 @@ func TestExportWritesNoKeyTinkWroteAsState(t *testing.T) {
 		inst.Config[k] = "x"
 	}
 	facts := map[string]string{
-		"user.tink.role":            "ingress",
-		"user.tink.leg.eth0":        "serves",
-		"user.tink.offer.web.port":  "3001",
-		"user.tink.offer.web.proto": "http",
-		"user.tink.dns.zone":        "example.org",
+		"user.tink.note":      "the proxy",
+		"user.tink.note.eth0": "the LAN side",
+		"user.purpose":        "ingress",
 	}
 	for k, v := range facts {
 		inst.Config[k] = v

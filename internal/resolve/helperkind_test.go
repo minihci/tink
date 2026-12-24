@@ -306,17 +306,17 @@ func TestPlanHelperWarnsForEachNewDegradedCase(t *testing.T) {
 		reason string
 		detail string
 	}{
-		{"a blocked derived file", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Blocked, Reason: "a derived-file stamp cannot be read", Since: at}}
-		}, helper.ReasonReconcileBlocked, "the daemon helper is degraded: derived/ingress-routes is blocked: a derived-file stamp cannot be read"},
-		{"a failing dns reconcile", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "dns", State: observe.Failing, Reason: "the server could not be reached", Since: at}}
-		}, helper.ReasonReconcileFailing, "the daemon helper is degraded: dns is failing: the server could not be reached"},
+		{"a blocked object", func(s *helper.Status) {
+			s.States = []observe.Record{{What: "drift", Resource: "web/app", State: observe.Blocked, Reason: "the applied record cannot be read", Since: at}}
+		}, helper.ReasonReconcileBlocked, "the daemon helper is degraded: drift/web/app is blocked: the applied record cannot be read"},
+		{"a failing reconcile without a resource", func(s *helper.Status) {
+			s.States = []observe.Record{{What: "pause", State: observe.Failing, Reason: "the server could not be reached", Since: at}}
+		}, helper.ReasonReconcileFailing, "the daemon helper is degraded: pause is failing: the server could not be reached"},
 		{"a failed last job", func(s *helper.Status) {
 			s.LastJob = &helper.LastJob{ID: "j1", State: "failed", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}
 		}, helper.ReasonJobFailed, "the daemon helper is degraded: the last job (j1) failed 5m ago"},
-		{"a skipped derived file", func(s *helper.Status) {
-			s.States = []observe.Record{{What: "derived", Resource: "ingress-routes", State: observe.Skipped, Reason: "the instance is not running", Since: at}}
+		{"a skipped object", func(s *helper.Status) {
+			s.States = []observe.Record{{What: "drift", Resource: "web/app", State: observe.Skipped, Reason: "the instance is not running", Since: at}}
 		}, "", ""},
 		{"a cancelled last job", func(s *helper.Status) {
 			s.LastJob = &helper.LastJob{ID: "j2", State: "cancelled", FinishedAt: instant.At(helperNow.Add(-5 * time.Minute))}

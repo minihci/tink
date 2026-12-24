@@ -9,7 +9,7 @@ tink import --stack blog compose.yaml         # name the stack when the file has
 
 It is `tink run` for a compose file. Each service becomes the same options `tink run` takes and goes through the same translation (`internal/dockerrun`), so a port or a volume means the same thing in both **[code]**. What it writes is a stack you keep and edit; nothing reads the compose file again, and tink holds no record of the import.
 
-It carries what the compose file says about the app and nothing about the site: no project, network, address, published name or backup policy. A comment after each volume says its backup answer is missing, and `tink plan` warns until you give one.
+It carries what the compose file says about the app and nothing about the server it will run on: no project, network, address or backup policy. A comment after each volume says its backup answer is missing, and `tink plan` warns until you give one.
 
 ## What it does with each key
 
@@ -31,8 +31,8 @@ The subset began as the keys the survey's 18 compose files use (`corpus/`; the f
 | `tmpfs`, `shm_size` | a `disk` device with `source: tmpfs:` and a size (`/dev/shm` for `shm_size`; an instance already has a 64 MiB one, and the device replaces it). Any tmpfs option other than `size` is noted as ignored: Incus's tmpfs device has none |
 | `healthcheck`, `stop_grace_period`, `extra_hosts`, `cap_add` | dropped, with a warning and a comment in the output |
 | `container_name`, `hostname`, `version` | ignored, with a note |
-| `networks`, top-level `networks` | the networks are not made: a stack's apps share the one bridge tink derives (`network: own`). One thing is read, `internal: true` on a network, and it becomes the stack's `egress` (below) |
-| `network_mode` | refused. `host`: host networking has no equivalent, and the message says what the Incus answer is (a NIC on the LAN's bridge, which is the site's decision) and where it is described. `none`: it gives the container no network at all, tink has no equivalent for one instance, and the message points at `internal: true`, which becomes `egress: none`. Any other value says which are explained |
+| `networks`, top-level `networks` | the networks are not made: the instances join the network of the profile they use, until you give them another. One thing is read, `internal: true` on a network, and it becomes a warning (below) |
+| `network_mode` | refused. `host`: host networking has no equivalent, and the message says what the Incus answer is (a NIC on the LAN's bridge, which is a decision about your network) and where it is described. `none`: it gives the container no network at all, tink has no equivalent for one instance, and the message says how to forbid outbound traffic with a `kind: network-acl`. Any other value says which are explained |
 | `read_only` | refused: a read-only root disk is possible but an app image tried did not start with one ([docker-to-tink.md](docker-to-tink.md)) |
 | `security_opt`, `cap_drop` | refused: Incus has no instance key for an AppArmor profile, no-new-privileges or a dropped capability, and a hardening that silently does not happen is worse than a refusal |
 | `name` (top level) | the stack's name |
@@ -41,17 +41,11 @@ The subset began as the keys the survey's 18 compose files use (`corpus/`; the f
 Anything not in this table is refused, naming the key and the service. The table is checked against the code in both directions (`internal/compose/drift_test.go`), and a field of `tink run`'s options that import neither fills nor
 explains does not build (`internal/compose/classify.go`): see the next section.
 
-## Network and egress (#225)
+## Networks, and `internal: true`
 
-The stack the importer writes says `network: own` (a bridge of its own, made and secured by tink) and an `egress`, because the second needs the first (`docs/network.md`). The egress follows what Compose does: a service can send traffic out unless every network it is on is `internal: true`. A service with no `networks:` key is on the project's `default` network, which a file can mark internal too; a network the file does not define counts as not internal.
+The stack the importer writes names no network: each instance joins the network of the profile it uses (on most servers the default bridge), where the services of the file reach each other by name. A bridge of the stack's own, with an ACL, is three documents you add ([network.md](network.md#a-bridge-of-the-stacks-own)); the stacks under `corpus/stacks/` are imports with those added.
 
-| The file | The stack says |
-|---|---|
-| no network is internal (nearly every file) | `egress: open` |
-| every service is on internal networks only (the corpus has one: Whisper's page, "Running Without Internet Access") | `egress: none` |
-| some services are, some are not | refused, naming both: a stack has one bridge, so it cannot isolate some of its apps from the outside |
-
-`open` is Incus's `allow` on the bridge, not a promise of internet access. Before this, `internal: true` was dropped with a note that networks are ignored, and the stack came out allowing what the author had asked to forbid. **[code]**
+One thing a compose file says about networks would be lost that way, so it is read. Compose lets a service send traffic out unless every network it is on is `internal: true`. A service with no `networks:` key is on the project's `default` network, which a file can mark internal too; a network the file does not define counts as not internal. For each service that compose would keep from sending traffic out, the importer warns, by name, that the stack it wrote does not, and says how to get the same: a `kind: network-acl` with no egress rule, attached to the instance's NIC. The corpus has one such file (Whisper's page, "Running Without Internet Access"). **[code]**
 
 ## Why `tink run` and `tink import` cannot drift (#205)
 

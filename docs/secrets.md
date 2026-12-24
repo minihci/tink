@@ -126,8 +126,6 @@ The Immich stack has a database password in a placeholder-rendered file and in p
   `secrets.yaml` as you would any change that decides what a service's password is.
 - **`tink run --env NAME=value`** puts the value in your shell history and the process list. `--dry-run` hides it in its own
   output, but `run` is not the way to pass a secret; use a stack.
-- **`tink deploy` passes the image registry token on a command line** (`incus remote add --token`); that is a separate,
-  existing leak, tracked on its own.
 
 ## Not in phase 1
 

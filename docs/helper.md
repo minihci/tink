@@ -12,30 +12,23 @@ certificate and its job history. **Not yet tried:** a host reboot or an Incus re
 
 ## What the helper is for
 
-**Decided 2026-10-14.** The helper is tink's long-running self: `tink plan` on a loop, with a choice, per thing, of what to do when the live state has drifted from what was declared. The helpers in a platform stack (dns, ingress, sso, mesh, identity) **serve**: they are stock engines from registries and handle users' traffic. This one **tends** them. It handles no user traffic, it is the only helper that calls the Incus API with a certificate of its own, and what it does is keep the site matching its declarations between the times someone runs `plan apply`. Cron is only its trigger; there is no broker in front of Incus in this design.
+The helper is tink's long-running self: the part that acts when nobody is at a terminal. It handles no user traffic, it is the only thing of tink's that calls the Incus API with a certificate of its own, and what it does is bounded by what is written on the objects it reads.
 
-| Drift | What the helper does | Built? |
+| What happens | What the helper does | Built? |
 |---|---|---|
-| a backup copy is overdue (time) | **heals**: makes the copy. It does not check restores: **the daemon never runs `tink backup verify`**, a person does, and `plan` warns when one is overdue | yes: this is all it does for the platform today **[live]** |
-| a published name's dns record, route, sign-on rule or ACL rule is wrong (derived state) | **heals**: renders from the declarations and rewrites the file | the dns records, by hand (`tink join apply dns`, [join.md](join.md#applying-dns)); not yet on a timer |
-| an instance's config, image or volume was changed by hand (declared state) | **reports**, and a human decides; healing it automatically is an opt-in per resource later, like `on_image_change`. What it will compare live state against is the object's own applied record (`user.tink.intent.applied`, [ownership.md](ownership.md#the-applied-record): the keys, devices and rules tink last applied, names only for secrets and oversized values, read only where the resource stamp matches), which `plan apply` now writes | the record is built (#312); the comparison is not |
-| the helper itself stops, or a copy keeps failing | says so in its status document, which `tink helper status` judges | yes; nothing yet *delivers* the message (open decision 6) |
+| a backup copy is overdue (time) | makes the copy. It does not check restores: **the daemon never runs `tink backup verify`**, a person does, and `plan` warns when one is overdue | yes **[live]** |
+| an instance's settings, devices or profile list, or an ACL's rules, were changed by hand | will put back what the last apply recorded on the object (`user.tink.intent.applied`, [ownership.md](ownership.md#the-applied-record)) | not built: [the MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 4 |
+| the helper itself stops, or a copy keeps failing | says so in its status document, which `tink helper status` judges | yes; nothing yet *delivers* the message (the design's section 6) |
 
-**The rule that falls out: derived state heals, declared state reports.** A file that says "do not edit" (the generated `/hosts`, generated routes, rules) is the helper's to keep right. Something a person wrote in a stack is theirs to change, so a difference there is told, not undone. This is the same shape as `on_image_change: report | ignore | rebuild`, which already is a per-resource choice between telling and healing.
+**It works from the objects, not from the stack.** The helper has no copy of the stack files and no key to the secrets. It finds its work in what `plan apply` wrote on the objects: the backup policy on a volume, and the applied record on everything tink made.
 
-**It also gives a least-privilege shape [lab, partly]:** detecting needs only read access; healing derived files needs a few narrow writes (the dns records are two file reads and one file write on one instance); healing declared state is the broad case. The always-on loop should not need more than it uses (see the authorization lab in the author's platform repository, `authz-lab/`: a restricted certificate in a restricted project is a real boundary against the host, and anything finer than a project needs Incus's authorization scriptlet or OpenFGA).
+**Restore checks are not the helper's work, so its certificate never needs the right to create instances for them.** A restore check runs a foreign image with the restored data mounted, which is why it is the one place a wide permission is easy to hand out by accident. `tink backup verify` does it, run by a person; with `--check-project` it runs in a restricted project whose `default` profile has no NIC, so a restored copy has no network and the right to create instances there cannot be used to reach anything.
 
-**Restore checks are not the helper's work, so its certificate never needs the right to create instances for them.** A restore check runs a foreign image with the restored data mounted, which is why it is the one place a wide permission is easy to hand out by accident. `tink backup verify` does it, run by a person; with `--check-project` it runs in a restricted project whose `default` profile has no NIC, so a restored copy has no network and the right to create instances there cannot be used to escalate ([the recipe](volume-backup.md#running-the-check-in-a-project-of-its-own)).
-
-**Two gaps stand between here and that picture:**
-1. **Desired state for general drift.** The helper has no copy of the declarations. It finds its work in stamps on objects (the backup policy on a volume today; the publish declarations next). Detecting drift in *declared* state needs the declarations themselves, either a checkout of the stack repository or stamps for everything, and the age identity for any resource that holds a secret.
-2. **Somewhere to send an alert.** There is no delivery channel yet.
-
-One container is enough: backups and reconcile are the same binary, and splitting them would isolate nothing unless their credentials were scoped separately.
+One container is enough: the scheduler and the rest are the same binary, and splitting them would isolate nothing unless their credentials were scoped separately.
 
 ## Declaring it in a stack
 
-The helper can be part of a platform stack, so the stack that brings up the helpers (dns, ingress, sign-on, mesh) also names the one that tends them:
+The helper can be declared in a stack, so that one apply brings it up with the rest:
 
 ```yaml
 kind: helper
@@ -50,10 +43,10 @@ authz: narrow                 # narrow the daemon's certificate to what it does 
 ```
 
 - **A helper that is there is adopted, and nothing about it is changed.** `plan` says how it is (`healthy`, `degraded`, `down`, with a warning for each reason, carrying the reason phrase and the detail), which tink version it runs, and warns when a remote the stack says it needs is not among the remotes it reports (naming `tink helper remote add`). It never upgrades, restarts or re-enrols it: an upgrade drains the helper first, and a declaration is not the place to start one by surprise (`tink helper upgrade`).
-- **When there is none, `apply` installs it,** exactly as `tink helper install` does: it mints a single-use trust token with the certificate of whoever runs the apply, and the helper enrols with a certificate of its own. So a platform stack brings up its own controller. Remotes other than the host's cannot be added this way (they need a token or fingerprint from the other server, which is for its owner to give), and `plan` warns about each.
+- **When there is none, `apply` installs it,** exactly as `tink helper install` does: it mints a single-use trust token with the certificate of whoever runs the apply, and the helper enrols with a certificate of its own. So a stack can bring up its own helper. Remotes other than the host's cannot be added this way (they need a token or fingerprint from the other server, which is for its owner to give), and `plan` warns about each.
 - **It is BLOCKED if an instance of that name exists in that project and is not a helper** (it lacks the marker), instead of failing half way through an install.
 - **`authz: narrow` narrows the daemon's certificate** ([Narrowing the daemon's certificate](#narrowing-the-daemons-certificate)). It is the one change a declaration makes to a helper that is there, and `plan` says it first.
-- **Not here:** a version policy (an `on_version_change: report | upgrade`, like `on_image_change`), and removal (a stack never deletes: `tink helper remove`).
+- **Not here:** a version policy (an `on_version_change: report | upgrade`, like `on_image_change`), and removal (`tink helper remove`).
 
 ## Installing it
 
@@ -104,7 +97,7 @@ device or the network, comes up a moment after the helper's process does) is ret
 
 **What it needs:** the host's API listening (`core.https_address`: for a proxy device any address will do, the loopback address included; to go over
 the network it must cover the bridge's address, see [below](#how-the-helper-reaches-the-hosts-api)), and a network for the NIC (`--network`, else the
-default profile's, else `incusbr0`). `tink deploy` binds the API to the bridge's own address, which is the second kind. It refuses, before creating
+default profile's, else `incusbr0`). It refuses, before creating
 anything, if either is missing, or if another helper exists on the server.
 
 **If it dies,** Incus restarts it (`boot.autorestart` is set on the instance). On the lab host a helper whose process was killed with `SIGKILL` was running
@@ -250,7 +243,7 @@ either way. `Ctrl-C` stops following and leaves the job running.
   whether or not anything ran them, which is to say a warning nobody read.
 - **A `kind: helper` document makes all of this part of the plan** ([above](#declaring-it-in-a-stack)): the helper's health is reported on its own line, not only as a closing note.
 - **They tell you when the helper is not well.** `tink plan` and `tink plan apply` end with a note when the server has a helper that is degraded or down
-  (skipping a volume, failing a copy, a derived file blocked, a failed last job, stopped, silent, or without its certificate), the same judgement `tink helper status` makes. A note, never a
+  (skipping a volume, failing a copy, a failed last job, stopped, silent, or without its certificate), the same judgement `tink helper status` makes. A note, never a
   failure, and nothing is said when there is no helper or it is healthy.
 - **They will not write a copy policy the helper cannot read.** The status document says the newest policy protocol the helper reads
   (`policy-proto`). If this tink would write a policy of a newer protocol, the volume is **BLOCKED** with the reason, instead of being applied and then
@@ -295,45 +288,11 @@ remote backup target; the status volume) unless `--purge`, which removes them an
 volume through the pointer on the instance, and deletes it only if it is the `<name>-status` that install makes: a pointer someone edited to name another
 volume is not followed.
 
-## The reconciler
+## The reconcile loop
 
-**Status: built for the dns records (#281); unit-tested, and run live on a local Incus 7.5.1 server on 2026-10-26 (L-2026-10-26b).** It is off by default.
+`internal/daemon/reconciler.go` is a loop that runs a pass when the server changes: it subscribes to the Incus event stream, waits two seconds so that a burst of changes is one pass, runs a full pass after every subscription (nothing is replayed after a reconnect), subscribes again with a growing wait when the stream drops, and never goes longer than a resync interval between passes whatever the events say. Each thing a pass looks at gives one result (`internal/observe`): a state, a fixed reason, and since when, which is what the [states list](#the-states-list) carries.
 
-```
-tink daemon run --jobs /var/lib/tink/jobs --reconcile-dns [--reconcile-site NAME ...] [--reconcile-resync 5m]
-```
-
-With `--reconcile-dns` the daemon keeps the dns helper's generated records (`/hosts`) equal to the publishes stamped on the server, **without a second apply**: it is
-`tink join apply dns --from-server` (see [join.md](join.md#applying-dns)) run whenever the server changes. A published name added, dropped or changed in an app's stack
-reaches the records about two seconds after that stack's `plan apply` (the wait is a debounce, so a burst of changes is one pass). `--reconcile-site` names the
-sites it keeps (repeat it; with none, the unnamed site).
-
-**How it wakes.** It subscribes to the Incus event stream and a pass runs after an `instance-created`, `-deleted`, `-renamed` or `-updated`, a `profile-updated` or
-`-deleted`, or a `network-updated` or `-deleted`: what a site's records are derived from. It does not wake on file or exec events, on starts and stops, or on
-volume updates, because its own reads and writes make some of them (an API file read emits two `instance-file-retrieved` events, measured in #272) and a pass
-must not wake the next. A pass that finds the file already right writes nothing, so it makes no event of its own.
-
-**It never relies on seeing every event.** Nothing is replayed after a reconnect, so each subscription is followed by a full pass, a dropped stream is subscribed
-again with a growing wait, and `--reconcile-resync` (default 5 minutes) is the longest it goes between passes whatever the events say. A hand edit to the generated file
-is not an event; the resync puts the file back (measured: within one resync).
-
-**What it will not do.** It follows the rules of `join apply dns`, so it **blocks** where the command would refuse, and says so: the join has errors, no name is
-published (an empty rendering is never applied), a publish stamp cannot be read, the zone file is missing or already holds a published name, or `/hosts` exists and
-tink did not write it. `--adopt` and `--allow-empty` are decisions for a person with the command; the daemon takes neither.
-
-**What it reports.** The status document's [states list](#the-states-list) carries one record per site, with `what` `dns`: `converged` (the file is right, whether or not this pass had to write it), `blocked` and why, `skipped`
-(the site has no dns helper) or `failing` (the server or the helper could not be read or written), and since when. A rewrite is also a `healed` event. The log says each rewrite and each change of state,
-not each pass. The reasons are fixed phrases; the detail is in the log.
-
-**The credential.** It uses the daemon's own certificate and asks for nothing more, but that certificate is unrestricted (see "Not confined" above), so a host should
-not turn this on before [the cut-over to narrow identities](https://github.com/minihci/tink/issues/252) unless it is a host where that is acceptable. The rows it would
-need are: read the instances, profiles and networks of the sites it keeps, and access files on the dns helper.
-
-**Measured live** (a local Incus 7.5.1, an Alpine dns helper and an app with two publishes): the first pass followed the first subscription; removing a publish from the
-app's stack and applying it rewrote `/hosts` to one record in about 2.1 seconds, and putting it back to two in the same time, each with no `join apply dns` and no apply of
-the platform; a record added by hand stood for the 5 seconds checked and was gone within the 25-second resync set for the test; the status document read
-`converged`. **Not run:** an Incus restart with the daemon connected (the reconnect is tested against a fake stream), more than one site, the proxy, sign-on, mesh and
-ACL files (they need [a stamp for each derived file](https://github.com/minihci/tink/issues/273)), and a production-like host.
+**Nothing starts it in this version.** It was built to keep generated files in step and is kept because drift correction ([the MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 4) runs on it. The flags that used to start it are gone ([removals/publishing.md](removals/publishing.md#a-helper-started-with-the-reconcile-flags)).
 
 ## Narrowing the daemon's certificate
 
@@ -342,61 +301,42 @@ ACL files (they need [a stamp for each derived file](https://github.com/minihci/
 The daemon's certificate is trusted without restriction, and an unrestricted certificate can do anything on the server, including what reaches the host as root (an edit right on an instance covers its devices). `tink daemon authz` narrows it to what the daemon does, without touching anyone else:
 
 ```
-tink daemon authz plan  [--reconcile-dns] [--reconcile-derived] [--status-volume POOL/VOLUME --status-project PROJECT] [--rules] [--script]
+tink daemon authz plan  [--status-volume POOL/VOLUME --status-project PROJECT] [--rules] [--script]
 tink daemon authz apply [same flags]
 tink daemon authz remove
 ```
 
-It generates an authorization scriptlet (`internal/authz`) and routes the class of unrestricted TLS clients to it (`authorization.client.tls: scriptlet`). The script gives the daemon's certificate, found by its name in the trust store (`--identity`, default `tink-helper`, the name `tink helper install` gives it) and identified by its fingerprint, exactly its rules, and judges **every other client as Incus judges it without the script** (an unrestricted TLS client and an OIDC client are allowed, anything else is not). The certificate itself is not enrolled again: it is narrow from the moment the scriptlet and the route are installed, in one write. Give `plan` and `apply` the flags the daemon runs with; they decide the rules.
+It generates an authorization scriptlet (`internal/authz`) and routes the class of unrestricted TLS clients to it (`authorization.client.tls: scriptlet`). The script gives the daemon's certificate, found by its name in the trust store (`--identity`, default `tink-helper`, the name `tink helper install` gives it) and identified by its fingerprint, exactly its rules, and judges **every other client as Incus judges it without the script** (an unrestricted TLS client and an OIDC client are allowed, anything else is not). The certificate itself is not enrolled again: it is narrow from the moment the scriptlet and the route are installed, in one write. Give `plan` and `apply` the status volume the daemon publishes on; with what the server holds, it decides the rules.
 
-**The rules** are the pairs the daemon was asked for, recorded on Incus 7.5.1 (the daemon as a TLS client against a scriptlet that logged every request: a scheduler, a copy with its restore point, the status write, and the reconciler), and no others:
+**The rules** are the pairs the daemon was asked for, recorded on Incus 7.5.1 (the daemon as a TLS client against a scriptlet that logged every request: a scheduler, a copy with its restore point and the status write), and no others:
 
-| Reads, everywhere | the server, projects, pools, volumes, images; with `--reconcile-dns` also instances, profiles, networks and network ACLs, and the events of every project |
+| Reads, everywhere | the server, projects, pools, volumes, images |
 |---|---|
-| Writes | the config of its status volume; for each volume that carries a copy policy, its config and snapshots, and the restore points it creates on a target pool of this server (`VOLUME-bk-*`); with `--reconcile-dns`, files on the dns helpers; with `--reconcile-derived`, files on the instances that carry a derived file's stamp, and a restart of those whose stamp says so |
-| Never | an instance's config or devices, exec, a state change of any instance whose stamp does not say restart, creating instances, networks, projects, certificates, the server's config, privileged events, and any volume it does not copy |
+| Writes | the config of its status volume; for each volume that carries a copy policy, its config and snapshots, and the restore points it creates on a target pool of this server (`VOLUME-bk-*`) |
+| Never | an instance's config or devices, its files, exec, a state change of any instance, creating instances, networks, projects, certificates, the server's config, privileged events, and any volume it does not copy |
 
-The volumes it copies and the dns helpers are read from the server when the script is generated, so a volume added later is not covered until `plan` or `apply` runs again.
+The volumes it copies are read from the server when the script is generated, so a volume added later is not covered until `plan` or `apply` runs again.
 
-**What it will not do.** It replaces a scriptlet only when it starts with tink's marker line, and refuses, saying why, when `authorization.scriptlet` holds anything else (for example the one `tink deploy` splices in) or when `authorization.client.tls` is set to something other than the scriptlet. It refuses a restricted certificate: Incus judges those by `authorization.client.tls-restricted`, a different class that this does not route. It never runs for the local Unix socket, which is the way back: **`incus config unset authorization.client.tls` on the host undoes it**, and `tink daemon authz remove` does the same and deletes the script.
+**What it will not do.** It replaces a scriptlet only when it starts with tink's marker line, and refuses, saying why, when `authorization.scriptlet` holds anything else or when `authorization.client.tls` is set to something other than the scriptlet. It refuses a restricted certificate: Incus judges those by `authorization.client.tls-restricted`, a different class that this does not route. It never runs for the local Unix socket, which is the way back: **`incus config unset authorization.client.tls` on the host undoes it**, and `tink daemon authz remove` does the same and deletes the script.
 
-**Declaring it in a stack.** `authz: narrow` on the stack's `kind: helper` asks for the same thing, with the daemon's choices read from the helper on the server: the status volume its instance points at, and `--reconcile-dns` when its `oci.entrypoint` has it. `plan` then says, for every helper it adopts, declared or not, how the certificate stands:
+**Declaring it in a stack.** `authz: narrow` on the stack's `kind: helper` asks for the same thing, with the daemon's choices read from the helper on the server: the status volume its instance points at. `plan` then says, for every helper it adopts, declared or not, how the certificate stands:
 
 | `plan` says | when | what `plan apply` does |
 |---|---|---|
 | `the daemon's certificate is unrestricted` | nothing narrows it, and the stack does not ask | nothing |
 | `narrow the daemon's certificate: install an authorization scriptlet ... (N rules)` | the stack asks, and it is unrestricted | installs the script and the route |
 | `the daemon's certificate is narrowed (N rules)` | the stack asks, and the script is exactly today's | nothing: a second plan says no changes |
-| `rewrite the authorization scriptlet ... (N rules)` | the stack asks, and what the daemon touches (a volume, a dns helper, a flag) has changed since the script was written | rewrites it |
-| `narrowed and the stack does not say so`, with a warning when the rules no longer match what the daemon touches | the stack does not ask | nothing: removing the field removes nothing (a stack never deletes), and `tink daemon authz remove` is the way back |
+| `rewrite the authorization scriptlet ... (N rules)` | the stack asks, and what the daemon touches (a volume) has changed since the script was written | rewrites it |
+| `narrowed and the stack does not say so`, with a warning when the rules no longer match what the daemon touches | the stack does not ask | nothing: removing the field does not widen the certificate again, and `tink daemon authz remove` is the way back |
 | BLOCKED, with the reason | a scriptlet tink did not generate, a route someone chose, a restricted or missing certificate, or two helpers in the stack asking | nothing |
 
 A helper that is not installed yet plans `then narrow its certificate`, and `apply` does it right after the install; if the install worked and the narrowing did not, the error says both. The authorizer is one scriptlet and one route for the whole server and the daemon's certificate is found by one name in the trust store, so keep the field on one helper per server: two in one stack are BLOCKED, and a second stack that asks for another helper on the same server is not detected (a script that names a different certificate looks the same as the same helper enrolled again with a new one, and is rewritten).
 
-**Declared, measured** (L-2026-10-26d, a local Incus 7.5.1, a helper installed from a development build with `--binary`): `plan` before said the certificate was unrestricted; with `authz: narrow` it said it would narrow it (6 rules), `plan apply` did, and a second plan said no changes. The helper, restarted under the narrowed certificate, published its status again. Adding `--reconcile-dns` to its entrypoint made `plan` say the rules were out of date, with or without the field; `plan apply` rewrote them (6 rules to 12) and a second plan said no changes. `tink daemon authz remove` took it back, and `plan` then said unrestricted. **Not run live:** the install-then-narrow of a helper that is not there yet (a development build has no helper image for `plan apply` to install from), and the BLOCKED states, which are tested on fakes.
+**Declared, measured** (L-2026-10-26d, a local Incus 7.5.1, a helper installed from a development build with `--binary`): `plan` before said the certificate was unrestricted; with `authz: narrow` it said it would narrow it (6 rules), `plan apply` did, and a second plan said no changes. The helper, restarted under the narrowed certificate, published its status again. `tink daemon authz remove` took it back, and `plan` then said unrestricted. **Not run live:** the install-then-narrow of a helper that is not there yet (a development build has no helper image for `plan apply` to install from), and the BLOCKED states, which are tested on fakes.
 
-**What was measured** (a local Incus 7.5.1): with the script installed, the daemon, run as that certificate, scheduled and made two copies with restore points, published its status, and reconciled the dns records after a stack change. It was **refused** editing, executing in or stopping an instance, pushing a file to an instance that is not a dns helper, editing a network, a project or the server's config, creating a certificate, and editing a volume it does not copy. It could still list every project, read a file on the dns helper through the API, and list the network ACLs. A second unrestricted client edited an instance, ran a command and edited a network as before, the local socket was unaffected, and after `remove` the daemon's certificate could edit an instance again.
-
-**A finding that changed the join.** Incus shows a managed network's config only to a client that may *edit* that network, and the daemon must not be given that: a network's config reaches the host (`raw.dnsmasq`, routes). The join reads one thing from it, which ACL is attached. When a network's config is hidden, the join now reads the attachment from the ACLs' used-by lists, so the reconciler works without the right to edit networks.
+**What was measured** (a local Incus 7.5.1): with the script installed, the daemon, run as that certificate, scheduled and made two copies with restore points and published its status. It was **refused** editing, executing in or stopping an instance, editing a network, a project or the server's config, creating a certificate, and editing a volume it does not copy. It could still list every project. A second unrestricted client edited an instance, ran a command and edited a network as before, the local socket was unaffected, and after `remove` the daemon's certificate could edit an instance again. (The measurement was taken with rules for a reconciler as well, which have since been removed; the rules that are left were all part of it.)
 
 **Not run:** a production-like host; an Incus restart with the narrowed daemon connected; pruning of old restore points and expiry of snapshots under the narrowed certificate; a copy to a remote target (its rights are the remote server's); a check that repeats these requests on another Incus version (the shape of the scriptlet's `details` has changed between versions with no changelog entry, so a new version is tried with `plan` and a real request before it is trusted); and the helper installed by `tink helper install`, which is the same certificate but has not been narrowed here.
-
-### Keeping every stamped derived file
-
-**Status: built (#274); unit-tested against fakes, and run live on a local Incus 7.5.1 on 2026-10-27 (L-2026-10-27b), as the narrowed certificate.** It is off by default.
-
-```
-tink daemon run --jobs /var/lib/tink/jobs --reconcile-derived [--reconcile-site NAME ...] [--reconcile-resync 5m]
-```
-
-`--reconcile-derived` keeps **every derived file the server holds a stamp for** ([join.md](join.md#the-stamp-of-a-derived-file)): the proxy's routes, the sign-on helper's rules, the dns records and the mesh view. It is the same reconciler, woken the same way, and it does for each file what `plan apply` does for a `kind: file` with `derive:`, from the stamps and without the stack files ([join.md](join.md#keeping-derived-files-converged-from-the-stamps)). It cannot run with `--reconcile-dns`, which keeps the dns helper's records too: use `--reconcile-derived` for a site that stamps its files, `--reconcile-dns` for a site whose dns helper has none.
-
-- **A hand edit inside a region is put back,** within the resync or the next event; a line outside the markers is the person's and is kept. It writes only a file that differs, with a read-back, and restarts the instance only when the stamp says `restart` and the content changed.
-- **It follows `plan`'s refusals.** A join error, or a publish stamp that cannot be read, blocks every file and writes nothing. It never adopts a file tink did not write and never empties a region that has lines (`allow_empty`, `adopt_existing` are for `plan apply`), it does not place markers or create a region file, and it keeps files on running instances only.
-- **It reports one state per file** (`what` `derived`, `resource` the file's name, none for a whole site): `converged`, `blocked` and why, `skipped` (no stamped file, or the instance is not running) or `failing`, with fixed reasons ([the states list](#the-states-list)). A rewrite is a `healed` event and a restart a `restarted` event ([the events list](#the-events-list)). A stopped instance is kept at the next resync after it starts: starts are not events it wakes on.
-- **The rows it needs** are in [Narrowing the daemon's certificate](#narrowing-the-daemons-certificate): read the instances, profiles, networks and ACLs; access files on each instance that carries a stamp; and restart (`can_update_state`) the ones whose stamp says `restart`. It has no right to edit an instance, to run anything in one, or to touch a network. `tink daemon authz plan --reconcile-derived` shows them, and `authz: narrow` reads the flag from the helper's entrypoint and reports the rules out of date when a derived file is added.
-
-**Measured live** (a local Incus 7.5.1, the herd corpus's platform site of a dns helper, a sign-on helper and a proxy, one published app, and the daemon run as a certificate of its own narrowed with `tink daemon authz apply --reconcile-derived`): the app was applied after the platform, so the proxy's routes file lacked its name; the daemon's first pass for the site wrote the dns records, the routes and the sign-on rules from their stamps with no second apply, and restarted the proxy and the sign-on helper, the two whose stamps say `restart`. A hand edit inside the routes region was put back within one 20-second resync and a line added outside the markers was kept. With the ingress helper's role removed the join had an error: all three files were `blocked` ("the join has errors"), a hand edit stood untouched, the status document carried `blocked` and that reason and no file content, and when the role came back the file was put right. The certificate was refused editing an instance's config or devices, running a command, stopping an instance whose stamp does not say restart, reading a file on an instance with no stamp, and editing a network, an ACL, the server's config or creating a project; it was allowed to view instances, read a file on a stamped instance, and restart one whose stamp says so. **Not run:** the mesh view; an Incus restart with the daemon connected; more than one site at once; a stopped instance; a host other than a laptop.
 
 ## The status document
 
@@ -440,16 +380,15 @@ phrases, and the detail stays in the job's log.
 
 ### The states list
 
-**Status: built (#310); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09b).** With `tink daemon run --reconcile-derived` against a platform of five helper instances and one published app, publishing its status on an instance: the document was protocol 3 with one `converged` state for the derived file; a route hand-edited inside the derived region was put back within one pass, with a `healed` and a `restarted` event carrying their time and the state's `since` unchanged; with the proxy instance stopped, the state became `skipped` ("the instance is not running") with a `since` of its own; and after two daemon restarts the state, its `since` and both events were unchanged. The run was repeated on the build rebased onto the resource-stamp change, with one more case: an `incus copy` of the published instance made while the daemon ran left the derived file `converged` with its `since` unchanged, a second hand-edit was still put back (a second `healed` and `restarted` pair), and the copy appeared only as log warnings (its stamps are ignored), never in the status document. Not run live: the stored document being unreadable at start (fakes only), the daemon running as a helper instance under a narrowed certificate (reading its own document there is not checked), and `tink helper status` printing the states and events (the document was read directly).
-
+**Status: built (#310); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09b), with the reconciler that kept generated files, which has since been removed:** a state kept its `since` while it and its reason stayed the same, got a `since` of its own when it changed, and the states and events were unchanged after two daemon restarts. What fills the list today is the backup scheduler.
 
 `states` replaced three lists (`skipped`, `failing`, `reconciles`) that had two shapes, so that health and a notifier iterate one thing (what to do about a helper that still publishes the old document: [the removal page](removals/status-states-list.md)). Each record says what
 was found and since when:
 
 | Field | Meaning |
 |---|---|
-| `what`, `resource`, `site`, `target` | what is kept or watched and which one of it. `what` is `dns` or `derived` (a reconcile; `resource` is the derived file's name, left out for a result about the whole site) or `backup` (a volume or a copy; `resource` is the volume and `target` the copy's other end). `site` is left out for the unnamed site |
-| `state` | `converged` (it is as it should be, whether or not this pass had to write it), `blocked` (a refusal stopped it, on purpose, and nothing was written), `skipped` (there is nothing to keep, an instance is not running, or a volume is not copied) or `failing` (the server, a helper or an instance could not be read, written or restarted) |
+| `what`, `resource`, `target` | what is kept or watched and which one of it. `what` is `backup` (a volume or a copy; `resource` is the volume and `target` the copy's other end) |
+| `state` | `converged` (it is as it should be, whether or not this pass had to write it), `blocked` (a refusal stopped it, on purpose, and nothing was written), `skipped` (there is nothing to keep, or a volume is not copied) or `failing` (something could not be read or written, or a copy keeps failing) |
 | `reason` | a fixed phrase, left out when the state is `converged`. Never error text |
 | `since` | when this state began. It is kept while the state **and** the reason stay the same, and starts again when either changes, so a pass that finds the same thing changes nothing in the document. For a failing copy it is the `failing-since` stamp on the volume, the real onset |
 | `failed-at`, `failures` | a failing copy only: when its latest attempt failed (it moves with each) and how many in a row |
@@ -457,8 +396,7 @@ was found and since when:
 A volume the helper will **not** copy (a policy of a protocol it does not read, one that does not parse, a pool it cannot list, a volume it cannot read) is a
 record with `what` `backup` and the state `skipped`, and it has a `since` like any other. A copy that has failed since its last success is one with the state
 `failing`. `tink helper status` and `Evaluate` read these, and health judges all of them ([health](#health-what-the-document-says)): a skipped volume, a failing copy and
-a reconcile that is `blocked` or `failing` each make the helper **degraded**. A reconcile that is `skipped` does not: it means there is no stamped file or the instance
-it is on is not running, and a stopped proxy is noticed on its own.
+anything else that is `blocked` or `failing` each make the helper **degraded**.
 
 **One rule for "since", and it survives a restart.** One clock keeps `since` for every state: the reconciler's and the volumes'. At startup the daemon reads its
 own stored document, from the key and the place it publishes to (so it needs no right it does not already hold), and seeds the clock from it. A seeded entry
@@ -469,13 +407,15 @@ problem again.
 
 ### The events list
 
-`events` is what the daemon **did**, as opposed to what it found: `event`, `what`, `resource`, `site` and `at` (the time, an RFC 3339 UTC instant). It has a fixed
-set of two words and holds **no file content**:
+`events` is what the daemon **did**, as opposed to what it found: `event`, `what`, `resource` and `at` (the time, an RFC 3339 UTC instant). It has a fixed
+set of two words and holds **no content**:
 
 | Event | When |
 |---|---|
-| `healed` | a derived file was rewritten, because it differed from what the stamps say (a hand edit put back, or a new publish) |
-| `restarted` | the instance was restarted after the file was rewritten, because the file's stamp says `restart` |
+| `healed` | something was put back the way it was declared |
+| `restarted` | an instance was restarted for it |
+
+Nothing in this version writes one: they belong to the reconcile loop ([above](#the-reconcile-loop)).
 
 Only the most recent 20 are kept, oldest first. A new event is a change, so the document is written at once. The list is read back at startup with the states, so it
 survives a restart. A pass that finds nothing to do adds nothing.
@@ -517,17 +457,17 @@ instance for an older helper), and judges it from that and from the state of its
 
 | | |
 |---|---|
-| **healthy** (exit 0) | running, heard from recently, no volume skipped, no copy failing, no derived file or dns reconcile blocked or failing, and the last job did not fail |
-| **degraded** (exit 1) | running and heard from, but skipping a volume, failing a copy, a derived file or the dns records **blocked** or **failing**, the **last job failed**, draining, or saying nothing useful (no document yet, one it cannot read, one with no write time or heartbeat, or a status volume that cannot be read) |
+| **healthy** (exit 0) | running, heard from recently, no volume skipped, no copy failing, nothing blocked or failing, and the last job did not fail |
+| **degraded** (exit 1) | running and heard from, but skipping a volume, failing a copy, something it keeps **blocked** or **failing**, the **last job failed**, draining, or saying nothing useful (no document yet, one it cannot read, one with no write time or heartbeat, or a status volume that cannot be read) |
 | **down** (exit 2) | the instance is stopped, there is no helper, it has been silent for more than **2.5 heartbeats**, or its certificate is not in the host's trust store |
 
-A reconcile that is `skipped` is not a problem, and neither is a last job that was `cancelled`: a cancelled job was stopped on purpose. A last job that `failed` is
+A last job that was `cancelled` is not a problem: a cancelled job was stopped on purpose. A last job that `failed` is
 degraded **whenever it is the last one**, even when the copy it was about is also listed as failing: one rule, and the next job that finishes (whatever its state)
 takes its place in the document and clears it. The duplicate line is harmless, because a notification comes from the states and not from these lines.
 
 `--check` prints one line per helper and sets the exit status, so cron, a monitor or Home Assistant can poll it. Without `--check` it prints the
-details and exits 0 whatever it found (unless it could not look). The details list each finding that judged the helper, then the volumes skipped (with since when) and the copies failing, then `states`: what the daemon keeps
-(a derived file, the dns records), each with its state, its reason and since when, and `events`: what it did lately, oldest first. `--json` prints everything.
+details and exits 0 whatever it found (unless it could not look). The details list each finding that judged the helper, then the volumes skipped (with since when) and the copies failing, then `states`: what the daemon keeps,
+each with its state, its reason and since when, and `events`: what it did lately, oldest first. `--json` prints everything.
 
 ```
 $ tink helper status --check
@@ -548,7 +488,7 @@ succeeded
 
 ### Health: what the document says
 
-**Status: built (#311); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09e).** With `tink daemon run --reconcile-derived` publishing its status on an instance: `tink helper status --check` said healthy (exit 0); after the proxy helper's role was removed, so that the join had an error, the derived file's state became blocked and `--check` said degraded (exit 1) with the reason "a derived file is blocked", its subject and its detail, and `--json` carried the same as a finding; after the role was put back it said healthy again (exit 0). Not run live: a failed last job, a failing copy, the `plan` warning for an adopted helper, and the backup hand-off.
+**Status: built (#311); unit-tested against fakes, and run live on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09e):** `tink helper status --check` said healthy (exit 0); with a state `blocked` it said degraded (exit 1) with the reason, its subject and its detail, and `--json` carried the same as a finding; with the cause removed it said healthy again (exit 0). Not run live: a failed last job, a failing copy, the `plan` warning for an adopted helper, and the backup hand-off.
 
 Health is judged in two parts. **`Evaluate`** needs the server: whether the instance is running, whether the status volume could be read, whether the document has
 gone quiet for longer than its heartbeat, and (`CheckTrust`) whether the helper's certificate is still trusted. **`JudgeStatus(status, now)`** needs only the
@@ -556,7 +496,7 @@ document and the time, so anything that holds the document can run it; `Evaluate
 
 Each reason is a **finding** (the one finding type): a **warning** when it makes the helper degraded and an **error** when it makes it down, a fixed **reason**
 phrase that names the kind of problem and carries no name or count (so it can be sent outside the site), a **subject** (the thing it is about, as the document names it:
-`backup/lib`, `derived/ingress-routes`, or the helper's instance, `instance/tink-helper/helper`) and a **detail** for a person that may name volumes and files.
+`backup/lib`, or the helper's instance, `instance/tink-helper/helper`) and a **detail** for a person that may name volumes and files.
 The document holds no error text, so the detail adds no exposure that the document does not already have.
 
 | Reason | Severity | When |
@@ -570,9 +510,7 @@ The document holds no error text, so the detail adds no exposure that the docume
 | `the status document has no write time` / `has no heartbeat` | warning | it cannot be shown to be fresh |
 | `a volume is skipped` | warning | one for each volume the helper will not copy |
 | `a copy is failing` | warning | one for each copy that has failed since its last success |
-| `a derived file is blocked` / `is failing` | warning | one for each derived file whose state is `blocked` or `failing` |
-| `the dns records are blocked` / `are failing` | warning | the dns reconcile's state is `blocked` or `failing` |
-| `a reconcile is blocked` / `is failing` | warning | any other reconcile the document carries |
+| `a reconcile is blocked` / `is failing` | warning | a state the document carries that is `blocked` or `failing` and is not a copy |
 | `a job failed` | warning | the last finished job failed |
 | `the helper is draining` | warning | an upgrade is in progress, or a drain was left behind |
 

@@ -138,9 +138,7 @@ incus remote add homelabvps https://127.0.0.1:18444 --project tink-backup   # as
 - **Restore and verify `--from` a remote** pull the restore point back through tink the same way, and need nothing but the remote.
 - **Trust scoped to a project may not be enforced.** An Incus *restricted* client certificate is limited to its projects only if the
   server's authorization lets Incus's own check run. A server that routes `authorization.client.tls-restricted` through a custom
-  scriptlet that returns `True` gives that certificate full access. `tink deploy`'s own server-config template keeps `tls-restricted` on
-  Incus's built-in `tls` check ([configs/README.md](../configs/README.md#host-authorization)), but an earlier template routed it to its
-  scriptlet, which returns `True` for every `tls` client, so a host deployed from that version is such a server until its next `deploy`.
+  scriptlet that returns `True` gives that certificate full access. Keep `tls-restricted` on Incus's built-in `tls` check.
   Check what the remote lets the certificate see (`incus project list REMOTE:`) before relying on it.
 
 #### Saying where the server is (optional)
@@ -257,7 +255,7 @@ $ incus storage volume get immich-library user.tink.intent.backup.policy
   `+` is added, `-` removed, `~` changed (only what differs). A policy the volume carries that cannot be read (another protocol, a hand edit) is "replaced", and
   everything wanted is listed as added. Removing it says what stops: `removed (...): the volume stops being copied and verified`.
 - **Tink owns the key outright, and removes it.** Take the `backup:` block off, switch it to `none:`, or drop its last copy and `verify`, and `apply` deletes the key, so
-  the volume stops being copied. (This is the one place tink clears config; it never removes the snapshot keys.) A volume deleted from the YAML but still on the server
+  the volume stops being copied. (It does not clear the snapshot keys.) A volume taken out of the YAML but still on the server
   keeps its key, and so keeps being copied.
 - **It is resolved, and contains no secrets.** A copy carries its target's `location`, `engine`, `remote` and `pool`, so the scheduler does not need your `kind: backup-target`
   resources. It is plain volume config, visible to anyone with Incus access; a target that needs a credential would have to name it, not hold it. A remote is a name from the
@@ -278,8 +276,7 @@ $ incus storage volume get immich-library user.tink.intent.backup.policy
   So `incus storage volume show` says whose YAML to edit, and the stack can find its own volumes exactly. The declaration is a name, plus an optional default `project:` (see resolver-architecture.md); the name is lower case letters, digits, `.`, `_`,
   `-`; the declaration is not a resource, so it may share a name with an instance or volume in the stack, and a stack names itself once. It is optional. An unnamed stack writes no
   pointer and never removes one. A volume that exists is not stamped by an ordinary apply, and a stamp-only difference is not a change `plan` reports (it says in one line how many declared objects have no stamp); a named stack that declares a volume stamped by another stack leaves the stamp as it is, and `plan` warns that two stacks now converge it.
-- **A volume taken out of the YAML keeps being copied.** Tink never removes what it is no longer told about, and cannot tell a volume dropped from this stack from one that
-  belongs to another. `plan` and `plan apply` end with a **note** (never a failure) listing the volumes that carry a policy this stack does not declare. A volume stamped with
+- **A volume taken out of the YAML keeps being copied.** A volume holds data, so dropping it from a stack does not remove it or its policy. `plan` and `plan apply` end with a **note** (never a failure) listing the volumes that carry a policy this stack does not declare. A volume stamped with
   this stack's name is certain: the stack applied it and dropped it, wherever it is. A volume with no stamp can only be guessed at (it sits in a project and pool this stack
   declares volumes in), and the note says it may be another stack's. A volume stamped by another stack is never listed. To let one go:
 
@@ -413,7 +410,7 @@ reads, and **the daemon does not run restore checks**: only `tink backup verify`
   default what would reach past the project (host paths and other unmanaged devices, privileged containers, raw low-level config, nesting), so a certificate that may only
   work in the check project cannot turn "may create instances" into more.
 
-The recipe, in a stack file of its own (or in your platform stack):
+The recipe, in a stack file of its own (or in a stack you already have):
 
 ```yaml
 kind: project

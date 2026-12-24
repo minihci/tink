@@ -2,6 +2,8 @@
 
 **For an agent (or a person) who finds a server that used it.** tink no longer reads the `user.tink.ingress.*` or the older `user.ingress.*` config keys and no longer has a `tink ingress` command or a reconcile loop in `tink daemon run`. This page says how to recognise a server that depended on it, what it did, and how to replace it by hand. There is no migration code, on purpose: do the steps below, check each one, and do not write code to carry the old shape forward.
 
+**Later change (2026-12-24):** `tink deploy` and `tink join`, named below as they were, have been removed as well ([publishing.md](publishing.md)). The steps for a route file are unchanged.
+
 Read the whole page before changing anything. Ask the owner before acting on a server that is in use.
 
 ## What it did

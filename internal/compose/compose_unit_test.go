@@ -292,9 +292,10 @@ func TestInternalNetworksAreWarnedAboutAndNothingIsWrittenAboutNetworks(t *testi
 			t.Errorf("%s: refused: %s", name, refusals(res))
 			continue
 		}
-		for _, gone := range []string{"network: own", "egress:"} {
-			if strings.Contains(res.YAML, gone) {
-				t.Errorf("%s: the stack must not say %q, which tink no longer reads:\n%s", name, gone, res.YAML)
+		// a line that starts "network:" or "egress:" is a field of the stack document, and tink reads neither there
+		for _, gone := range []string{"\nnetwork:", "\negress:"} {
+			if strings.Contains("\n"+res.YAML, gone) {
+				t.Errorf("%s: the stack must not say %q, which tink does not read on a stack:\n%s", name, strings.TrimSpace(gone), res.YAML)
 			}
 		}
 		var warned []string

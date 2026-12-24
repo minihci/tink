@@ -131,8 +131,8 @@ it makes there:
      launching bare and configuring afterward either misses that moment
      entirely or crashes the instance before config can be applied at
      all. The remote/image-resolution shell-out itself is still
-     unavoidable for the same reason `internal/bootstrap/instances.go`
-     already documents: resolving `docker-oci:redis:7` means talking to
+     unavoidable for a reason the deploy code of the time had already
+     documented: resolving `docker-oci:redis:7` means talking to
      that named remote as an ImageServer, a client-config concept with no
      daemon API to call instead.
   2. Create any managed storage volume a `-v name:path` device references
@@ -159,16 +159,11 @@ it makes there:
      environment variables and `oci.entrypoint` are process-launch
      parameters, confirmed live that `UpdateInstance` alone leaves them
      inert with no process ever having read them — it just no longer
-     needs to be conditional. Mirrors the same problem
-     `internal/bootstrap`'s `applyIngress`/`applyAuthelia` already solved
-     (`ensureRunning`/`restartAction`) for the same reason; `run.go`
-     reimplements the same small start-vs-restart-by-current-status logic
-     rather than importing it, since `bootstrap`'s version is tied to its
-     own `*runner`/dry-run type.
+     needs to be conditional. `run.go` has its own small start-vs-restart-by-current-status logic
+     for this.
   `--dry-run` computes and prints the full action plan without touching
-  the daemon, matching `tink deploy`'s and `tink ingress reconcile`'s
-  existing convention — this repo has one dry-run idiom, not a new one
-  per capability.
+  the daemon: this repo has one dry-run idiom, not a new one per
+  capability.
 
 ## CLI shape
 
@@ -204,7 +199,7 @@ written so far — interspersed flags after the image are out of scope.
 - **`run_test.go`**: exercises `Run`'s `--dry-run` path directly (it never
   calls `incusapi.Connect` or shells out, so it needs no live daemon) —
   matching this repo's own established convention of unit-testing pure
-  logic only (see `internal/bootstrap`'s tests) and leaving real daemon
+  logic only and leaving real daemon
   interaction to live verification, not a hand-built fake
   `incus.InstanceServer`.
 - **Live verification, done (2026-09-18, against a real, disposable test
