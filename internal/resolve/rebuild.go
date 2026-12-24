@@ -294,7 +294,7 @@ func (o incusRebuildOps) InstanceSnapshots(name string) ([]string, error) {
 }
 
 // PullImage puts the image into the server's local store (no instance involved) and returns its fingerprint; the rebuild then needs no
-// download. The registry is asked for the image's fingerprint first, for the server's architecture, to see whether it is already there;
+// download. The registry is asked for the image's fingerprints first, for the server's architecture, to see whether it is already there;
 // if not, the SERVER is told to pull it by reference, with its own tools, so no image data and no tool of ours is involved, from a laptop
 // as on the server. (Naming the image by fingerprint instead does not work: the server would try to resolve the hash as a registry name.)
 func (o incusRebuildOps) PullImage(ctx context.Context, image string) (string, error) {
@@ -310,13 +310,17 @@ func (o incusRebuildOps) PullImage(ctx context.Context, image string) (string, e
 	if err != nil {
 		return "", err
 	}
-	_, _, local, err := incusapi.LookupImage(o.server, reg.Fingerprint)
-	if err != nil {
-		// Not "not local": pulling on a lookup that merely failed would hide the real problem behind a second one.
-		return "", fmt.Errorf("checking whether the image is already local: %w", err)
-	}
-	if local {
-		return reg.Fingerprint, nil
+	// The store may hold it under either derivation of the fingerprint: an image pulled before the server was upgraded to 7.7 kept the one
+	// it had (ociFingerprint). The one it is found under is the one the rebuild must name.
+	for _, fp := range reg.fingerprints() {
+		_, _, local, err := incusapi.LookupImage(o.server, fp)
+		if err != nil {
+			// Not "not local": pulling on a lookup that merely failed would hide the real problem behind a second one.
+			return "", fmt.Errorf("checking whether the image is already local: %w", err)
+		}
+		if local {
+			return fp, nil
+		}
 	}
 	// The server pulls from the address it is given, and the API has no other place for a credential: as `incus launch` does, send the
 	// address with the credentials the remote's helper supplies written into it.

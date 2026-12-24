@@ -333,7 +333,9 @@ record first held that content, as typed at that pull, so three instances
 made from the same bytes by a tag, a digest and both together all report the
 same `image.id`, and an obvious "compare the reference strings" check
 reported drift between two names for identical content. What identifies an
-OCI image is its fingerprint, which Incus derives from the layer digests and
+OCI image is its fingerprint, which Incus derives from the layer digests (from
+7.7 on, from the digest the reference names too; tink accepts either,
+[image-updates.md](image-updates.md)) and
 records as `volatile.base_image`; comparing it needs a registry lookup, so
 `plan` now makes one (`--offline` opts out). Second, `incus rebuild` is not
 the same as creating the instance again: it is not atomic (it deletes the

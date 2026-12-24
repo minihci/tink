@@ -28,7 +28,8 @@ The four dispositions an instance can have are `no changes`, `would update`
 
 **How drift is decided.** The comparison is between *fingerprints*, not
 between the text of two image references. For an OCI image Incus derives
-the fingerprint from the image's layer digests, so it identifies content,
+the fingerprint from the image's layer digests (and, from Incus 7.7 on, from
+the digest the reference names as well), so it identifies content,
 and it is recorded on the instance as `volatile.base_image`. `plan` asks the
 registry what the YAML's reference resolves to now (tink asks the registry
 itself, for the architecture the *server* runs, so a laptop gets the server's answer:
@@ -36,6 +37,16 @@ itself, for the architecture the *server* runs, so a laptop gets the server's an
 the same bytes (`:2` and `:2.1.2-alpine`, or `library/x` and `x`, or a tag
 and a digest) are therefore not drift, and a floating tag such as `:stable`
 whose content has moved *is*.
+
+Incus changed the derivation in 7.7, and a server that is upgraded keeps the
+fingerprints it gave before. So tink works out both for what the registry
+serves, and an instance is current if its `volatile.base_image` is either.
+Two things follow on a server from 7.7 on. A tag that was published again is
+a new image to Incus even when the layers for the server's architecture are
+the same (the digest the tag names changed), so `plan` reports it as drift.
+And a tag and the digest of one architecture's image are two images to
+Incus; a tag and the digest that tag names (what a registry shows for it)
+are still one. Measured on Incus 7.8 (L-2026-12-24).
 
 One shortcut avoids the lookup: a digest-pinned reference whose digest the
 instance already records is a conclusive match.

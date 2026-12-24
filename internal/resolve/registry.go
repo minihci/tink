@@ -29,12 +29,19 @@ import (
 // registryTimeout bounds one lookup of one image.
 const registryTimeout = 90 * time.Second
 
-// ociFingerprint is the fingerprint Incus gives an OCI image: a sha256 over the digests of its layers, in order, each written the way a
-// registry writes it ("sha256:..."). It is Incus's own derivation (computeFingerprint in its client/oci_images.go), and it is what an
-// instance records as volatile.base_image, so it is the identity to compare. The layers are those of ONE platform's image: a
-// multi-architecture reference has one fingerprint per architecture.
-func ociFingerprint(layers []v1.Descriptor) string {
+// ociFingerprint is the fingerprint Incus gives an OCI image, and it is what an instance records as volatile.base_image, so it is the
+// identity to compare. It is Incus's own derivation (computeFingerprint in its client/oci_images.go), and Incus has had two:
+//
+//   - from 7.7 on, a sha256 over the digest the reference names (as a registry shows it for the tag: the index's, for a
+//     multi-architecture image) followed by the digests of the layers, in order, each written the way a registry writes it ("sha256:...");
+//   - before 7.7, the same without the digest: the layers alone. Pass digest "" for this one.
+//
+// The layers are those of ONE platform's image: a multi-architecture reference has one fingerprint per architecture. A server that was
+// upgraded keeps the instances and images it had, with the fingerprints it gave them then, so neither derivation can be chosen by the
+// server's version: a lookup gives both (registryImage) and a comparison accepts either.
+func ociFingerprint(digest string, layers []v1.Descriptor) string {
 	h := sha256.New()
+	h.Write([]byte(digest))
 	for _, l := range layers {
 		h.Write([]byte(l.Digest.String()))
 	}
@@ -168,7 +175,8 @@ func openImageDigest(ctx context.Context, remote cliconfig.Remote, ref string, p
 	return img, desc.Digest.String(), nil
 }
 
-// lookupRegistryImage is what the registry says about ref for plat: the fingerprint Incus would give it, and the size of its layers.
+// lookupRegistryImage is what the registry says about ref for plat: the fingerprints Incus would give it (ociFingerprint), and the size of
+// its layers.
 func lookupRegistryImage(remote cliconfig.Remote, ref string, plat v1.Platform) (registryImage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), registryTimeout)
 	defer cancel()
@@ -185,7 +193,7 @@ func lookupRegistryImage(remote cliconfig.Remote, ref string, plat v1.Platform) 
 	for _, l := range m.Layers {
 		size += l.Size
 	}
-	return registryImage{Fingerprint: ociFingerprint(m.Layers), Size: size, Digest: digest}, nil
+	return registryImage{Fingerprint: ociFingerprint(digest, m.Layers), Earlier: ociFingerprint("", m.Layers), Size: size, Digest: digest}, nil
 }
 
 // lookupRuntimeConfig reads the runtime config an image bakes in (entrypoint, command, environment, working directory, user).

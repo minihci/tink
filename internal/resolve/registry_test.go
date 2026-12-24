@@ -26,9 +26,31 @@ import (
 )
 
 // The real layers of docker.io/library/eclipse-mosquitto@sha256:38c0da4f..., read with skopeo on the lab host, and the fingerprints Incus
-// records for the instance built from it (amd64) and that the same reference gives for arm64. They pin Incus's derivation against real data:
-// if Incus changes how it fingerprints an OCI image, this fails, and tink's drift check would otherwise report drift that is not there.
+// 7.6 and earlier record for the instance built from it (amd64) and that the same reference gives for arm64. They pin the EARLIER derivation
+// against real data: an instance built before a server was upgraded keeps that fingerprint.
+//
+// mysqlAmd64 are the real layers of docker.io/library/mysql:8.0 as the tag stood when it was read (L-2026-12-24, Incus 7.8), mysqlIndex the
+// digest the tag named then (the index's, the image being multi-architecture), and mysqlOn78 the volatile.base_image of the instance Incus
+// 7.8 built from it. They pin the derivation of Incus 7.7 and later, which hashes the digest before the layers: if Incus changes it again,
+// the drift check would report drift that is not there, and only a measurement like this one says so.
 var (
+	mysqlIndex = "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"
+	mysqlAmd64 = []string{
+		"sha256:edf85873f64e24f7d5f7e8a2fc498afd54aa646dbf1bc7d5a2f1bf03b096d973",
+		"sha256:6ef6c7b50a938e4f81a40ed970b0a1b4d6409d55032d50c0d8a30042b484226f",
+		"sha256:e3e5d1ac74c19e81a17008c972f1ca25e9c4dc509307c3eee1382e7301f0f7a4",
+		"sha256:0d74d296605b0eb8f94dd83441a08a413f4ae4f2aafa9e7d1e2da5adcdade645",
+		"sha256:297d04cfe4705c95a7d1a6abb5831e3637edfebdb6b639661c8c66ff2220cd64",
+		"sha256:4c8a3e0d4e4b216b443a3125ae3f947d8d0e9df399ba4af9bbb5823703c95c1f",
+		"sha256:a63160a5eda1f2bc97de740813d14908519eba5d1d59da5f7f6934126d33ce17",
+		"sha256:7534d1db9f8dcc7acdd28f0655c93bd0b045dee128866ff2809c833a6462eaf1",
+		"sha256:49ec2dab01d93d549839d59c815b48a834beca654fc9d45a86eaddc8fd82cc5a",
+		"sha256:ab24264a27e9ec0085b30b83b81272417504c9e231d006975e9956af3526a3ab",
+		"sha256:96d30d9fbee877d823d9807f43df6c030983d61d7a645d0f5ac2c7154a8abd12",
+	}
+	mysqlOn78     = "6e63db7040cf7493f7af1d161460300dab58d1f0798dde9067389cc22978e909"
+	mysqlBefore77 = "94f3f0498d82850481a49982eae2bab5c3b00da60cbbb4ced381d0b2caadb41e"
+
 	mosquittoAmd64 = []string{
 		"sha256:d0c1d894c237d8192cbcd37e435031ad4eddec173299568a5a05869c2e40dfa3",
 		"sha256:1cc094d98b60f0b536781b73eb8f049aac64d1c977ba75d0696541d6da8345c6",
@@ -54,17 +76,45 @@ func layersOf(t *testing.T, digests []string) []v1.Descriptor {
 	return out
 }
 
-func TestTheFingerprintIsIncusDerivationOverRealLayers(t *testing.T) {
-	if got, want := ociFingerprint(layersOf(t, mosquittoAmd64)), "e59c17488050d66bb2536ba2661cc838622ffea8823ea02afac801b3ec998232"; got != want {
+func TestTheFingerprintOfIncus77AndLaterHashesTheDigestBeforeTheLayers(t *testing.T) {
+	if got := ociFingerprint(mysqlIndex, layersOf(t, mysqlAmd64)); got != mysqlOn78 {
+		t.Errorf("%s, want %s (the volatile.base_image of the instance Incus 7.8 built)", got, mysqlOn78)
+	}
+	if got := ociFingerprint("", layersOf(t, mysqlAmd64)); got != mysqlBefore77 {
+		t.Errorf("%s, want %s (what Incus 7.6 and earlier derive from the same layers)", got, mysqlBefore77)
+	}
+}
+
+func TestALookupGivesBothFingerprintsAServerMayHaveRecorded(t *testing.T) {
+	host := newRegistry(t, nil)
+	imgs, digest := pushIndex(t, host, "team/app:1", "amd64")
+	got, err := lookupRegistryImage(remoteAt(host), "team/app:1", v1.Platform{OS: "linux", Architecture: "amd64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := imgs["amd64"].Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := ociFingerprint(digest.String(), m.Layers); got.Fingerprint != w {
+		t.Errorf("Fingerprint = %s, want %s: the digest the reference names (the index's), then the layers", got.Fingerprint, w)
+	}
+	if w := ociFingerprint("", m.Layers); got.Earlier != w || got.Earlier == got.Fingerprint {
+		t.Errorf("Earlier = %s, want %s: the layers alone, as a server before 7.7 recorded it", got.Earlier, w)
+	}
+}
+
+func TestTheEarlierFingerprintIsIncusDerivationOverRealLayers(t *testing.T) {
+	if got, want := ociFingerprint("", layersOf(t, mosquittoAmd64)), "e59c17488050d66bb2536ba2661cc838622ffea8823ea02afac801b3ec998232"; got != want {
 		t.Errorf("amd64: %s, want %s (the live instance's volatile.base_image)", got, want)
 	}
-	if got, want := ociFingerprint(layersOf(t, mosquittoArm64)), "bece04cd8917fbeed56250099cb86b7f7175e82aec55b326ddf0e4727998fe67"; got != want {
+	if got, want := ociFingerprint("", layersOf(t, mosquittoArm64)), "bece04cd8917fbeed56250099cb86b7f7175e82aec55b326ddf0e4727998fe67"; got != want {
 		t.Errorf("arm64: %s, want %s", got, want)
 	}
 	// the order of the layers is part of the identity
 	rev := layersOf(t, mosquittoAmd64)
 	rev[0], rev[2] = rev[2], rev[0]
-	if ociFingerprint(rev) == ociFingerprint(layersOf(t, mosquittoAmd64)) {
+	if ociFingerprint("", rev) == ociFingerprint("", layersOf(t, mosquittoAmd64)) {
 		t.Error("the same layers in another order are another image")
 	}
 }
@@ -167,7 +217,8 @@ func pushIndex(t *testing.T, host, repoTag string, archs ...string) (map[string]
 	return imgs, d
 }
 
-// want is what tink should say about a pushed image.
+// want is what tink should say about a pushed image, apart from what depends on the reference it was asked by (the digest, and the
+// fingerprint a server from 7.7 on derives from it).
 func want(t *testing.T, img v1.Image) registryImage {
 	t.Helper()
 	m, err := img.Manifest()
@@ -178,13 +229,13 @@ func want(t *testing.T, img v1.Image) registryImage {
 	for _, l := range m.Layers {
 		size += l.Size
 	}
-	return registryImage{Fingerprint: ociFingerprint(m.Layers), Size: size}
+	return registryImage{Earlier: ociFingerprint("", m.Layers), Size: size}
 }
 
-// identity is a lookup's answer without the digest it also reports, for comparing with what want derives from the image alone. The digest is
-// of the REFERENCE (an index, for a multi-architecture image), and is checked by its own test.
+// identity is a lookup's answer without the digest it also reports and the fingerprint derived from it, for comparing with what want derives
+// from the image alone. The digest is of the REFERENCE (an index, for a multi-architecture image), and both are checked by their own tests.
 func identity(r registryImage) registryImage {
-	r.Digest = ""
+	r.Digest, r.Fingerprint = "", ""
 	return r
 }
 
@@ -202,7 +253,7 @@ func TestAMultiArchitectureReferenceIsResolvedForTheServersArchitecture(t *testi
 	}
 	a, _ := lookupRegistryImage(remoteAt(host), "team/app:1", v1.Platform{OS: "linux", Architecture: "amd64"})
 	b, _ := lookupRegistryImage(remoteAt(host), "team/app:1", v1.Platform{OS: "linux", Architecture: "arm64"})
-	if a.Fingerprint == b.Fingerprint {
+	if a.Fingerprint == b.Fingerprint || a.Earlier == b.Earlier {
 		t.Error("the same reference is a different image on another architecture, and must have another fingerprint")
 	}
 }

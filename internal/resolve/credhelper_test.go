@@ -123,7 +123,7 @@ func TestTheLookupOfAnImageUsesTheHelpersCredentials(t *testing.T) {
 		env := envFor(host)
 		env.conf.Remotes["reg"] = withHelper(host, helper)
 		img, err := env.registryImage(newPullServer(), "reg", "team/private:1")
-		if err != nil || img.Fingerprint != want(t, imgs["amd64"]).Fingerprint {
+		if err != nil || img.Earlier != want(t, imgs["amd64"]).Earlier {
 			t.Fatalf("%+v %v", img, err)
 		}
 		if _, err := env.runtimeConfig(newPullServer(), env.conf.Remotes["reg"], "team/private:1"); err != nil {
@@ -182,7 +182,7 @@ func TestTheServersPullIsGivenTheHelpersCredentials(t *testing.T) {
 	var enforce atomic.Bool
 	host := newRegistry(t, requireBasic(&enforce, "puller", "s3cret"))
 	imgs, _ := pushIndex(t, host, "team/private:1", "amd64")
-	fp := want(t, imgs["amd64"]).Fingerprint
+	fp := want(t, imgs["amd64"]).Earlier
 	enforce.Store(true)
 	helper, calls := helperAnswering(t, "puller", "s3cret")
 	envWithHelper := func() *imageEnv {
