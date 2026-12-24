@@ -130,7 +130,7 @@ level 2:
   instance/kuma-play: BLOCKED
       device.proxy0: map[connect:tcp:127.0.0.1:3001 listen:tcp:0.0.0.0:3101 type:proxy] -> map[... listen:tcp:0.0.0.0:3201 ...]
       drift: image: "docker.io/louislam/uptime-kuma:1" resolves to e183295053e4, but the instance was built from bc73ff045084 (docker.io/louislam/uptime-kuma:2)
-      blocked: image drift with on_image_change: report -- nothing on this instance is changed (...): <the same drift line again>
+      blocked: image drift with update: report -- nothing on this instance is changed (...): <the same drift line again>
       blocked: 1 config/device change(s) are withheld until this instance matches the YAML
 ```
 

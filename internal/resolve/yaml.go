@@ -44,7 +44,7 @@ type yamlResource struct {
 
 	// Network and network-ACL (Description), network-only (Disruptive) -- see Resource.Description and Resource.Disruptive.
 	Description string `yaml:"description"`
-	Disruptive  bool   `yaml:"allow_disruption"`
+	Disruptive  bool   `yaml:"disruptive"`
 
 	// Network-ACL-only -- see Resource.Ingress. Incus's own rule type, so a rule pastes in from `incus network acl show` unchanged and an unknown
 	// rule field is as much a load error as an unknown resource field.
@@ -72,14 +72,14 @@ type yamlResource struct {
 
 	Seed    bool   `yaml:"seed"` // file-only -- see Resource.Seed
 	Content string `yaml:"content"`
-	From    string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
+	From    string `yaml:"from"` // read at load time, relative to this YAML file's own directory
 
 	// Shared between File and Instance -- see Resource.Restart's own doc
 	// comment.
 	Restart bool `yaml:"restart"`
 
-	Update   string `yaml:"on_image_change"`
-	Snapshot bool   `yaml:"snapshot_volumes"`
+	Update   string `yaml:"update"`
+	Snapshot bool   `yaml:"snapshot"`
 
 	// Incus-only. Both are argv for the incus binary, e.g. `command: [image,
 	// import, /path/to.qcow2, --alias, haos-x86-64]` -- never a shell
@@ -97,12 +97,12 @@ type yamlResource struct {
 	Expect *struct {
 		Command []string `yaml:"command"`
 		Equals  string   `yaml:"equals"`
-	} `yaml:"check_output"`
+	} `yaml:"expect"`
 
 	// Exec-only. A duration string (e.g. "45s"), parsed below -- see
 	// Resource.Wait's own doc comment for why this is one
 	// duration rather than separate attempts/delay fields.
-	Wait string `yaml:"agent_timeout"`
+	Wait string `yaml:"wait"`
 
 	// Exec-only. A duration string: how long one guest command may run. See Resource.Timeout.
 	Timeout string `yaml:"timeout"`
@@ -248,7 +248,7 @@ func loadFiles(paths []string) ([]Resource, error) {
 }
 
 // LoadFile parses one multi-document YAML file into a list of Resources.
-// A file resource's source_path is read now, relative to this YAML
+// A file resource's `from:` is read now, relative to this YAML
 // file's own directory -- matching Terraform's own ${path.module}
 // convention for the same problem.
 func LoadFile(path string) ([]Resource, error) {
@@ -311,12 +311,12 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 	content := d.Content
 	if d.From != "" {
 		if d.Content != "" {
-			return Resource{}, fmt.Errorf("resource %q: content and source_path are mutually exclusive", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: content: and from: are mutually exclusive", d.Name)
 		}
 		src := filepath.Join(dir, d.From)
 		data, err := os.ReadFile(src)
 		if err != nil {
-			return Resource{}, fmt.Errorf("resource %q: reading source_path: %w", d.Name, err)
+			return Resource{}, fmt.Errorf("resource %q: reading the file that from: names: %w", d.Name, err)
 		}
 		content = string(data)
 	}
@@ -340,28 +340,28 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 			}
 		}
 		if guards == 0 {
-			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, check_output or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.Expect's and Resource.Triggers' own doc comments", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, expect or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.Expect's and Resource.Triggers' own doc comments", d.Name)
 		}
 		if guards > 1 {
-			return Resource{}, fmt.Errorf("resource %q: kind exec check, check_output and triggers are mutually exclusive -- a check re-derives convergence from live reality every time, triggers only when no such check can be written at all", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: kind exec check, expect and triggers are mutually exclusive -- a check re-derives convergence from live reality every time, triggers only when no such check can be written at all", d.Name)
 		}
 		if d.Expect != nil && (len(d.Expect.Command) == 0 || d.Expect.Equals == "") {
-			return Resource{}, fmt.Errorf("resource %q: check_output requires both command and equals", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: expect requires both command and equals", d.Name)
 		}
 		if d.Wait != "" {
 			var err error
 			agentTimeout, err = time.ParseDuration(d.Wait)
 			if err != nil {
-				return Resource{}, fmt.Errorf("resource %q: agent_timeout: %w", d.Name, err)
+				return Resource{}, fmt.Errorf("resource %q: wait: %w", d.Name, err)
 			}
 			// time.ParseDuration accepts a negative string ("-5s") without
 			// complaint, but agentRetry's own <= 0 check treats zero and
 			// negative identically ("use the default") -- silently, which
-			// would swallow a typo (a stray "-") as if agent_timeout had
+			// would swallow a typo (a stray "-") as if wait: had
 			// never been set at all instead of reporting it as the invalid
 			// value it actually is.
 			if agentTimeout < 0 {
-				return Resource{}, fmt.Errorf("resource %q: agent_timeout: must not be negative, got %s", d.Name, d.Wait)
+				return Resource{}, fmt.Errorf("resource %q: wait: must not be negative, got %s", d.Name, d.Wait)
 			}
 		}
 		if d.Timeout != "" {
@@ -375,7 +375,7 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 			}
 		}
 	} else if d.Wait != "" {
-		return Resource{}, fmt.Errorf("resource %q: agent_timeout is exec-only", d.Name)
+		return Resource{}, fmt.Errorf("resource %q: wait: is exec-only", d.Name)
 	} else if d.Timeout != "" {
 		return Resource{}, fmt.Errorf("resource %q: timeout is exec-only", d.Name)
 	}
@@ -440,7 +440,7 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 	}, nil
 }
 
-// checkOutputOf turns the parsed check_output block into the Resource's Expectation, or nil when there is none.
+// checkOutputOf turns the parsed expect block into the Resource's Expectation, or nil when there is none.
 func checkOutputOf(c *struct {
 	Command []string `yaml:"command"`
 	Equals  string   `yaml:"equals"`

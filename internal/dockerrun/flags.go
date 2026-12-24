@@ -145,7 +145,7 @@ func Build(opts Options) (*instance.Spec, error) {
 	return spec, nil
 }
 
-// HostNetworkAdvice is what tink says about Docker's host networking (--network host, network_mode: host), in tink run and in tink import alike.
+// HostNetworkAdvice is what tink says about Docker's host networking (--network host, network_mode: host), in tink run and in tink compose import alike.
 const HostNetworkAdvice = "host networking has no equivalent: an Incus instance has a network namespace of its own and meets the host's network only through a NIC. " +
 	"What an app wants it for is usually to find devices on the LAN, or to be found there. The Incus answer is a NIC on the LAN's bridge (nictype bridged, parent the bridge, " +
 	"an address outside the router's DHCP pool), which is a decision about your network: tink writes none (docs/docker-to-tink.md says how; #206 proposes a way to declare the need). " +

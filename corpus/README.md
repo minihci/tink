@@ -64,7 +64,7 @@ what it needs. Its results are dated snapshots on the tracking issue (#201), not
 
 ## Stacks
 
-[stacks/](stacks/README.md) holds ten stacks made from these pages: what `tink import` writes for the page's compose file, plus the lines a
+[stacks/](stacks/README.md) holds ten stacks made from these pages: what `tink compose import` writes for the page's compose file, plus the lines a
 compose file does not say (a project, a bridge and its ACL, a backup answer). They are the fixtures the live checks apply, and a test
 loads every one.
 

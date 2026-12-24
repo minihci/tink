@@ -1,4 +1,4 @@
-# The stack "music": Music Assistant. Imported with `tink import` from a compose file made of the corpus page
+# The stack "music": Music Assistant. Imported with `tink compose import` from a compose file made of the corpus page
 # (corpus/music-assistant); the lines marked "server:" were written by hand (blog.yaml says what the network lines are for). The page
 # calls host networking, or a network interface directly on the players' network, "mandatory": the server must be on the same layer 2
 # network as its players, and hands them its own address to stream from. The importer refuses it (docs/docker-to-tink.md). The stack

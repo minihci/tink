@@ -95,7 +95,7 @@ kind: exec
 name: set
 instance: hs
 command: [headscale, policy, set, -f, /etc/policy.hujson]
-check_output:
+expect:
   command: [headscale, policy, get]
   equals: policy
 `
@@ -123,19 +123,19 @@ func TestLoadFile_ExecNeedsExactlyOneGuard(t *testing.T) {
 	head := "kind: exec\nname: x\ninstance: hs\ncommand: [true]\n"
 	check := "check: [true]\n"
 	triggers := "triggers: [a]\n"
-	checkOutput := "check_output: {command: [get], equals: p}\n"
+	checkOutput := "expect: {command: [get], equals: p}\n"
 	for name, c := range map[string]struct {
 		body string
 		want string
 	}{
-		"none":                   {"", "requires one of check, check_output or triggers"},
+		"none":                   {"", "requires one of check, expect or triggers"},
 		"check and triggers":     {check + triggers, "mutually exclusive"},
 		"check and output":       {check + checkOutput, "mutually exclusive"},
 		"output and triggers":    {checkOutput + triggers, "mutually exclusive"},
 		"all three":              {check + checkOutput + triggers, "mutually exclusive"},
-		"output without equals":  {"check_output: {command: [get]}\n", "requires both command and equals"},
-		"output without command": {"check_output: {equals: p}\n", "requires both command and equals"},
-		"an unknown key inside":  {"check_output: {command: [get], equals: p, extra: 1}\n", "extra"},
+		"output without equals":  {"expect: {command: [get]}\n", "requires both command and equals"},
+		"output without command": {"expect: {equals: p}\n", "requires both command and equals"},
+		"an unknown key inside":  {"expect: {command: [get], equals: p, extra: 1}\n", "extra"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadStack(t, head+c.body)
@@ -145,14 +145,14 @@ func TestLoadFile_ExecNeedsExactlyOneGuard(t *testing.T) {
 		})
 	}
 	if _, err := loadStack(t, head+checkOutput); err != nil {
-		t.Errorf("check_output alone must load (the equals check is the graph's): %v", err)
+		t.Errorf("expect alone must load (the equals check is the graph's): %v", err)
 	}
 }
 
 func TestValidate_ExpectBelongsToExecOnly(t *testing.T) {
 	r := Resource{Kind: KindFile, Name: "f", Instance: "i", Expect: &Expectation{Command: []string{"x"}, Equals: "y"}}
 	if err := Validate(r); err == nil {
-		t.Error("check_output on a file resource must be rejected")
+		t.Error("expect on a file resource must be rejected")
 	}
 }
 

@@ -4,7 +4,7 @@
 
 ## What tink is
 
-tink is a convergence tool for Incus. A person declares a workload in a file; tink makes Incus match it, keeps it matching, and removes what the file no longer names. `tink run` and `tink import` are on-ramps that end in such a file, and a file can equally be written by hand. See [what-tink-is.md](what-tink-is.md).
+tink is a convergence tool for Incus. A person declares a workload in a file; tink makes Incus match it, keeps it matching, and removes what the file no longer names. `tink run` and `tink compose import` are on-ramps that end in such a file, and a file can equally be written by hand. See [what-tink-is.md](what-tink-is.md).
 
 ## The MVP (v0.3.0)
 
@@ -20,7 +20,7 @@ The work, in order. A step is done when its checks in the design pass on a dispo
 | Step | What | State |
 |---|---|---|
 | 1 | Remove what is out of scope: app publishing, sites, and the commands, kinds and fields that came with them ([removals/publishing.md](removals/publishing.md)) | built |
-| 2 | Settle the file format: one-word field names, `tink compose import` | not built |
+| 2 | Settle the file format: one-word field names, `tink compose import` ([removals/file-format.md](removals/file-format.md)) | built |
 | 3 | Delete what a stack no longer declares, after showing the list; data kept by default; a plan honest enough to script | not built |
 | 4 | Correct drift: the helper puts back what the last apply recorded, starts a stopped instance again, and can be paused | not built |
 | 5 | `tink run` writes the stack file for what it made | not built |

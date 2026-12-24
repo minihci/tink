@@ -472,7 +472,7 @@ missing volume via `run.ApplyConfig` and routes around the check.
 
 ## Interaction with other features
 
-- **`on_image_change: rebuild` / `snapshot_volumes`**: unaffected. Rebuild's
+- **`update: rebuild` / `snapshot`**: unaffected. Rebuild's
   `tink-pre-rebuild-*` snapshots are taken in addition. Whether the volume's
   `snapshots.expiry` also reaps those has not been checked.
 - **Instance-level `snapshots.*` config** is still rejected with `rebuild`

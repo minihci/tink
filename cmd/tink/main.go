@@ -92,7 +92,8 @@ and tink makes Incus match it and keeps it matching.`,
 	root.AddCommand(newRunCmd())
 	root.AddCommand(newPlanCmd())
 	root.AddCommand(newExportCmd())
-	root.AddCommand(newImportCmd())
+	root.AddCommand(newComposeCmd())
+	root.AddCommand(newOldImportCmd())
 	root.AddCommand(newSecretCmd())
 	root.AddCommand(newVolBackupCmd())
 	root.AddCommand(newRemoteCmd())
@@ -240,7 +241,7 @@ actually converge.
 plan also compares the image each instance was built from with the
 image its YAML names, by asking the registry what the YAML's reference
 resolves to now (--offline skips that). What a difference means is
-set per instance by on_image_change: report (the default: the instance
+set per instance by update: report (the default: the instance
 is BLOCKED and nothing on it changes), ignore, or rebuild. See
 docs/image-updates.md.
 
@@ -333,7 +334,7 @@ possibly later or by someone else, that gap is the reason to add one.
 apply ends with a one-line summary and exits non-zero if it left
 anything BLOCKED or SKIPPED, so an exit status of 0 means converged.
 An instance with image drift is only converged by apply if its YAML
-says on_image_change: rebuild; see docs/image-updates.md.
+says update: rebuild; see docs/image-updates.md.
 
 Every object apply creates for a stack that has a name (a kind: stack document)
 carries two stamps from the creation request on: the stack's name in

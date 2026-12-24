@@ -19,7 +19,7 @@ import (
 // two cannot disagree about what they saw.
 type PlanOptions struct {
 	// Offline skips every registry lookup. Images that then cannot be verified
-	// are handled per on_image_change policy (see decideInstance).
+	// are handled per update policy (see decideInstance).
 	Offline bool
 
 	env *imageEnv
@@ -179,7 +179,7 @@ func (r Resource) onImageChangePolicy() string {
 }
 
 // planInstance reports config/device drift and image drift, and decides what
-// apply may do about each according to the instance's on_image_change policy.
+// apply may do about each according to the instance's update policy.
 func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (PlannedResource, error) {
 	current, _, found, err := incusapi.LookupInstance(server, r.Name)
 	if err != nil {
@@ -277,11 +277,11 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 	}
 
 	// Drift is the first thing a plan prints about an instance after its changes, and the printer takes it out of the findings by its reason, so where it
-	// is raised among them does not matter. Under on_image_change: ignore it is reported once, as a warning that says it is ignored, and not as drift.
+	// is raised among them does not matter. Under update: ignore it is reported once, as a warning that says it is ignored, and not as drift.
 	switch r.onImageChangePolicy() {
 	case UpdateIgnore:
 		for _, d := range chk.Drift {
-			p.Findings = append(p.Findings, finding.Warnf(reasonImageDriftIgnored, "", "%s -- ignored (on_image_change: ignore)", d))
+			p.Findings = append(p.Findings, finding.Warnf(reasonImageDriftIgnored, "", "%s -- ignored (update: ignore)", d))
 		}
 		unverified()
 
@@ -289,7 +289,7 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 		drift()
 		switch {
 		case len(chk.Unverified) > 0:
-			head := finding.Errorf(reasonRebuildUnverified, "", "on_image_change: rebuild will not act on an image it cannot verify")
+			head := finding.Errorf(reasonRebuildUnverified, "", "update: rebuild will not act on an image it cannot verify")
 			fs := []finding.Finding{head}
 			for _, u := range chk.Unverified {
 				fs = append(fs, finding.Errorf(reasonImageUnverified, "", "%s", u))
@@ -305,7 +305,7 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 	default: // report
 		drift()
 		if len(chk.Drift) > 0 {
-			block(finding.Errorf(reasonImageDriftBlocks, "", "image drift with on_image_change: report -- nothing on this instance is changed (set on_image_change: ignore to accept it, or on_image_change: rebuild to converge it)"))
+			block(finding.Errorf(reasonImageDriftBlocks, "", "image drift with update: report -- nothing on this instance is changed (set update: ignore to accept it, or update: rebuild to converge it)"))
 		}
 		unverified()
 	}

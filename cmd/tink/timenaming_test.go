@@ -195,7 +195,7 @@ func TestTheUnderscoreCheckSeesAnUnderscoreKey(t *testing.T) {
 	good := map[string]string{
 		"a hyphen":             "package p\ntype T struct {\n\tA string `json:\"last-job,omitempty\"`\n}\n",
 		"the external key":     "package p\ntype T struct {\n\tA string `json:\"access_token\"`\n}\n",
-		"a field with no name": "package p\ntype T struct {\n\tLast_job string\n\tB string `json:\"-\"`\n\tC string `yaml:\"on_image_change\"`\n}\n",
+		"a field with no name": "package p\ntype T struct {\n\tLast_job string\n\tB string `json:\"-\"`\n\tC string `yaml:\"update\"`\n}\n",
 	}
 	for name, src := range good {
 		if got, err := underscoreKeyProblems(name+".go", src, ext); err != nil || len(got) != 0 {

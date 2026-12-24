@@ -52,7 +52,7 @@ The ACL is called `svclab0-in`, not `svclab0`, because resource names are unique
 | `ingress`, `egress` | The rules for each direction, a list, in order |
 | `config` | The ACL's own config, passed through (Incus accepts only `user.*` keys here **[code]**). Only the keys you list are compared and written |
 
-A `project:`, `allow_disruption:`, or any field not listed is a load error.
+A `project:`, `disruptive:`, or any field not listed is a load error.
 
 **Direction is Incus's meaning.** `ingress` and `egress` here are traffic into and out of an instance's NIC, from the NIC's point of view **[docs]**. They have nothing to do with tink's *ingress* (the reverse proxy in front of apps); the [glossary](glossary.md#collisions) records the collision.
 
@@ -95,7 +95,7 @@ A name the stack does **not** declare is allowed, since it may exist on the serv
 
 ### The disruption guard
 
-Changing `security.acls` or `security.acls.default.*` on a bridge that instances use is **not counted as disruption**: it needs no `allow_disruption: true`, and does not make the plan BLOCKED. Every other key of a bridge is counted as before, and an edit that changes both is still blocked for the other key.
+Changing `security.acls` or `security.acls.default.*` on a bridge that instances use is **not counted as disruption**: it needs no `disruptive: true`, and does not make the plan BLOCKED. Every other key of a bridge is counted as before, and an edit that changes both is still blocked for the other key.
 
 The reason: Incus applies these as a live change to its own firewall chains, not a reconfiguration of the bridge, so no address, NAT or DNS moves and nothing restarts. **[lab]** An ACL was created, given a rule, attached to a bridge that had running instances, and the default egress action was set, all with the instances running and none restarted; afterwards the allowed path was open, same-bridge and outbound traffic were open, and an instance added later was covered with no step taken for it. The same keys were unset at the end, also live. The second run, through this kind, also added and removed rules of the ACL while it was attached to the bridge, all live, and the blocked and allowed paths behaved as the rules said straight after each apply **[lab]** (Incus re-applies the chains of every network that uses an ACL when the ACL is updated **[code]**). Still not shown: the runs probed before and after each change and not during it, so that no packet is dropped *while* a change is made is **[hypothesis]**. What an ACL *does* change is which traffic may cross the bridge, and that is its purpose: it is in the stack, and `plan` prints it as a `config.security.acls` line. A default of `reject` on a bridge whose callers were never listed will cut them off; that is the policy working, and `plan` is where to read it **[hypothesis: the lab set the default egress to allow, and rejecting by default was not tried]**.
 
@@ -151,7 +151,7 @@ So `project:` on a `kind: network-acl` is a load error, not something silently i
 
 | Check | Observed |
 |---|---|
-| `plan` | `network-acl/svclab0-in: would create` at level 0, `network/svclab0: would update` (the two `security.acls*` keys) at level 1; no BLOCKED, no `allow_disruption` |
+| `plan` | `network-acl/svclab0-in: would create` at level 0, `network/svclab0: would update` (the two `security.acls*` keys) at level 1; no BLOCKED, no `disruptive` |
 | `plan apply` | created the ACL, then updated the bridge; 0 blocked, 0 failed |
 | `plan` again | `no changes` on both |
 | behaviour | the same as the hand-run recipe: the allowed source open, two sources on another bridge blocked after about 1.1 s, a source on the same bridge open, and the path through the reverse proxy and the sign-in service kept working |

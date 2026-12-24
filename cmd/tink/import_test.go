@@ -52,3 +52,37 @@ func TestImportRefusesAndWritesNothing(t *testing.T) {
 		t.Errorf("every refusal must be printed:\n%s", errOut)
 	}
 }
+
+// The importer is `tink compose import`. The old name, `tink import`, is not kept as a second way in: it stops with the new name and the page.
+func TestImportIsUnderComposeAndTheOldNameSaysSo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "compose.yaml")
+	if err := os.WriteFile(path, []byte("services:\n  web:\n    image: nginx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := newRootCmd()
+	var out, errOut bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{"compose", "import", "--stack", "demo", path})
+	if err := root.Execute(); err != nil || !strings.Contains(out.String(), "kind: instance\nname: web\n") {
+		t.Fatalf("tink compose import: %v\n%s\n%s", err, out.String(), errOut.String())
+	}
+
+	root = newRootCmd()
+	out.Reset()
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetArgs([]string{"import", "--stack", "demo", path})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "tink compose import") || !strings.Contains(err.Error(), "docs/removals/file-format.md") {
+		t.Errorf("tink import: err = %v, want it to name tink compose import and the page", err)
+	}
+	if out.Len() != 0 {
+		t.Errorf("tink import wrote a stack:\n%s", out.String())
+	}
+	for _, c := range root.Commands() {
+		if c.Name() == "import" && !c.Hidden {
+			t.Error("the old name is listed in the help")
+		}
+	}
+}

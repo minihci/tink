@@ -37,7 +37,7 @@ tink fills gaps; it does not replace what it builds on. It gives a home lab or a
 | resource, kind | one document in a stack, and its type | yes |
 | plan, apply | `tink plan` shows what would change; `tink plan apply` does it | yes |
 | BLOCKED | a plan result for something tink refuses to touch, with the reason | yes |
-| disruption guard | a change that could interrupt running instances is blocked unless the resource says `allow_disruption: true`. Attaching or changing an ACL (`security.acls*` on a network) is not counted | yes (networks) |
+| disruption guard | a change that could interrupt running instances is blocked unless the resource says `disruptive: true`. Attaching or changing an ACL (`security.acls*` on a network) is not counted | yes (networks) |
 | extras | things on the server that the stack does not declare and that are not this stack's own; reported and left alone | yes |
 | helper | the container Incus keeps running for tink: it runs `tink daemon run` (the backup scheduler and the job executor) under a certificate of its own. Incus starts it at boot, so tink writes no init scripts. There is one, and the word means nothing else ([helper.md](helper.md)) | yes |
 | backup target, copy, restore point | where copies go, a copy made there, a verified copy you can restore from | yes |
@@ -51,7 +51,7 @@ tink fills gaps; it does not replace what it builds on. It gives a home lab or a
 | the five states | what `ownership.Classify` answers for an object, from its stamps and its real address: *unstamped* (no owner stamp), *elsewhere* (another stack's), *here* (this stack's and its own address), *copy* (this stack's and another object's address: `incus copy` keeps every `user.*` key) and *unbound* (this stack's and no resource stamp yet). A reader acts only on *here* | yes |
 | stamp dimension | the part of a plan that says whose an object is and whether its stamps are its own. It is never a change line, an action or an exit status; `plan` prints it as grouped lines ("N objects carry stamps made for another resource (copies?)", "N objects have no resource stamp yet"). An ordinary `plan apply` writes a missing resource stamp on an object this stack owns, restarting nothing | yes |
 | adopt | claim a declared object that exists and has no stamp, or is a copy, for this stack and this address, with `tink plan apply --adopt` or `ownership: adopt-on-apply`. It writes the two stamps in one stamp-only update and restarts nothing; an object another stack stamped is left alone. (`kind: helper` also says "adopt", for "accept and leave alone"; this one writes.) | yes |
-| `on_image_change` | the policy for when a pinned image's digest moves: update, or report | yes |
+| `update` | the policy for when a pinned image's digest moves: update, or report | yes |
 | state | what the daemon found about one thing it keeps or watches, one of `converged`, `blocked`, `skipped`, `failing`, with a fixed reason and a `since`: a volume it will not copy, a copy that is failing. The status document carries them in one list, `states` ([helper.md](helper.md#the-states-list)); `internal/observe` is the one type for them and the one clock for their `since`. | yes |
 | event | one thing the daemon did, from a fixed set of words (`healed`: something was put back the way it was declared; `restarted`: an instance was restarted), with what it was done to and when (`at`), and no content. The status document keeps the most recent 20 in `events` ([helper.md](helper.md#the-events-list)) | yes |
 | health | how well the helper is, judged from outside: `healthy` (exit 0), `degraded` (exit 1: it is running and heard from, but something it keeps is blocked or failing, a volume is skipped, a copy is failing, or the last job failed) or `down` (exit 2: stopped, silent for more than 2.5 heartbeats, or its certificate is not trusted). It is what the findings add up to: a warning degrades, an error is down. The part that needs only the status document is `JudgeStatus` ([helper.md](helper.md#health-what-the-document-says)) | yes |
@@ -102,7 +102,7 @@ A key that tink defines in a JSON document it writes or prints (the status docum
 
 A key that belongs to **another tool's format** is mirrored exactly, as Incus's words are: `access_token` in a container registry's token response (`internal/imageconfig`) keeps its underscore, because tink reads a document it did not write. `cmd/tink/timenaming_test.go` fails if a struct field of tink's own source has a JSON key with an underscore, and lists that one by name with the format it comes from; another has to be added to that list on purpose.
 
-The keys of the stack language (YAML a person writes: `depends_on`, `on_image_change`, ...) are not covered by this rule. They are #280's.
+The keys of the stack file (YAML a person writes) have a rule of their own: **a key is one word**, lower case (`from`, `update`, `snapshot`, `disruptive`, `expect`, `wait`). `depends_on` is the one exception, because Compose spells it that way. `internal/resolve/format_test.go` holds the whole list and fails on a key with an underscore, and on a key that is added, renamed or removed without the list changing; six keys were renamed to fit in 0.3 ([removals/file-format.md](removals/file-format.md)).
 
 ## Collisions
 

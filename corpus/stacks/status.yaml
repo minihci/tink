@@ -1,4 +1,4 @@
-# The stack "status": Uptime Kuma. Imported from the project's compose file with `tink import`; the lines marked "server:" were
+# The stack "status": Uptime Kuma. Imported from the project's compose file with `tink compose import`; the lines marked "server:" were
 # written by hand (blog.yaml says what each is for).
 kind: stack
 name: status

@@ -46,7 +46,7 @@ authz: narrow                 # narrow the daemon's certificate to what it does 
 - **When there is none, `apply` installs it,** exactly as `tink helper install` does: it mints a single-use trust token with the certificate of whoever runs the apply, and the helper enrols with a certificate of its own. So a stack can bring up its own helper. Remotes other than the host's cannot be added this way (they need a token or fingerprint from the other server, which is for its owner to give), and `plan` warns about each.
 - **It is BLOCKED if an instance of that name exists in that project and is not a helper** (it lacks the marker), instead of failing half way through an install.
 - **`authz: narrow` narrows the daemon's certificate** ([Narrowing the daemon's certificate](#narrowing-the-daemons-certificate)). It is the one change a declaration makes to a helper that is there, and `plan` says it first.
-- **Not here:** a version policy (an `on_version_change: report | upgrade`, like `on_image_change`), and removal (`tink helper remove`).
+- **Not here:** a version policy (an `on_version_change: report | upgrade`, like `update`), and removal (`tink helper remove`).
 
 ## Installing it
 

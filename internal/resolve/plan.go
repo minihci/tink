@@ -26,7 +26,7 @@ const (
 	ActionNone Action = iota
 	ActionCreate
 	ActionUpdate
-	// ActionRebuild: image drift on an on_image_change: rebuild instance.
+	// ActionRebuild: image drift on an update: rebuild instance.
 	ActionRebuild
 	// ActionBlocked: differences exist that apply will deliberately not fix.
 	ActionBlocked

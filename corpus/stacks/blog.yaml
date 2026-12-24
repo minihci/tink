@@ -1,6 +1,6 @@
 # The stack "blog": WordPress with MySQL. "blog" and "shop" are the same compose file twice, so each has an instance called `db`; each
 # stack has a project and a bridge of its own, so both run on one server. Imported from the project's compose file with
-# `tink import`; the lines marked "server:" were written by hand, because a compose file does not say them: the project, the
+# `tink compose import`; the lines marked "server:" were written by hand, because a compose file does not say them: the project, the
 # bridge and its ACL, the NIC on it, and the backup answer.
 kind: stack
 name: blog

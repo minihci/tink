@@ -1,5 +1,5 @@
 # The stack "shop": WordPress with MySQL, the same compose file as "blog" (see there for what each hand-written line is for). Imported
-# from the project's compose file with `tink import`; the lines marked "server:" were written by hand.
+# from the project's compose file with `tink compose import`; the lines marked "server:" were written by hand.
 kind: stack
 name: shop
 project: corpus-shop                      # server: a project of its own

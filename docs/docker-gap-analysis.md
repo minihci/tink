@@ -104,7 +104,7 @@ Verdicts: ✅ covered, ◐ partial, ❌ gap (Incus can; tink's `run` cannot say 
 | `depends_on` | 3 | n/a | ✅ | tink's graph | ✅ |
 | `IMAGE CMD...` | 0 | ✅ after the image's entrypoint | ✅ | `oci.entrypoint`, with the entrypoint read from the registry (#230). If it cannot be read the command replaces it, with a warning | ✅ code, run live (Piper, MariaDB) |
 | `--rm` | 0 | ✅ | ✅ **done**: `ephemeral:`, and `export` keeps it | `ephemeral` | ◐ |
-| `-d`, `-it`, `--init`, `--pull` | many | n/a | n/a | always detached; `incus exec`; image freshness is `on_image_change` | n/a |
+| `-d`, `-it`, `--init`, `--pull` | many | n/a | n/a | always detached; `incus exec`; image freshness is `update` | n/a |
 | `/var/run/docker.sock` mounts (Portainer, Traefik, Watchtower) | - | n/a | n/a | no Docker here | n/a |
 
 ## 4. Recommendations, in order

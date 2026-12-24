@@ -224,19 +224,19 @@ func TestValidateUpdate(t *testing.T) {
 	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned})
 	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, Snapshot: true})
 
-	bad(Resource{Kind: KindInstance, Name: "x", Update: "yolo"}, "on_image_change must be")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: "yolo"}, "update must be")
 	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: "ghcr:a/b:2026.9.4"}, "digest-pinned")
 	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild}, "requires an image")
 	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, VM: true}, "does not support VMs")
 	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, Config: map[string]string{"snapshots.schedule": "@daily"}}, "snapshots.schedule")
-	bad(Resource{Kind: KindInstance, Name: "x", Snapshot: true}, "only applies with on_image_change: rebuild")
+	bad(Resource{Kind: KindInstance, Name: "x", Snapshot: true}, "only applies with update: rebuild")
 	bad(Resource{Kind: KindProfile, Name: "p", Update: UpdateReport}, "does not use field")
 }
 
 func TestLoadFileParsesUpdateFields(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tink.yaml")
-	doc := "kind: instance\nname: ha\nimage: ghcr:home-assistant/home-assistant:2026.9.4@sha256:aa\non_image_change: rebuild\nsnapshot_volumes: true\n---\nkind: instance\nname: plain\n"
+	doc := "kind: instance\nname: ha\nimage: ghcr:home-assistant/home-assistant:2026.9.4@sha256:aa\nupdate: rebuild\nsnapshot: true\n---\nkind: instance\nname: plain\n"
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestApplyLevelsStopsBetweenLevelsWhenTheContextIsCancelled(t *testing.T) {
 	}
 }
 
-// Confirmed drift is a warning with the reason ReasonImageDrift, not a blocker: what blocks under on_image_change: report is a separate error, so the
+// Confirmed drift is a warning with the reason ReasonImageDrift, not a blocker: what blocks under update: report is a separate error, so the
 // drift line and the blocked line are two findings. Under ignore the drift is reported once, as a warning that says it is ignored, not as drift.
 func TestDecideInstance_DriftIsAWarningWithItsReason(t *testing.T) {
 	chk := imageCheck{Drift: []string{"image: alias \"x\" moved"}}

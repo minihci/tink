@@ -1,6 +1,6 @@
 # The corpus as stacks
 
-Ten stacks made from the corpus pages. Each started as what `tink import` writes for the page's compose file; the lines marked
+Ten stacks made from the corpus pages. Each started as what `tink compose import` writes for the page's compose file; the lines marked
 `# server:` were written by hand, because a compose file does not say them. They are fixtures: a test loads every one
 (`internal/prepare/corpus_test.go`), and the live checks apply them to a disposable server.
 
@@ -54,7 +54,7 @@ WordPress from reaching its database (#196, measured on Incus 7.5.1; not measure
 ## What is not measured
 
 - **Discovery by multicast** (mDNS, SSDP, Thread): Home Assistant, ESPHome, the Matter server and Music Assistant ask for host
-  networking, which `tink import` refuses (`docs/docker-to-tink.md`) and which has no equivalent here. They run on their
+  networking, which `tink compose import` refuses (`docs/docker-to-tink.md`) and which has no equivalent here. They run on their
   stack's bridge. Music Assistant's stream port (8097) has no host port, so players on a LAN cannot reach it.
 - **`radios.yaml`**: Zigbee2MQTT and Z-Wave JS UI need a USB adapter and the border router a Thread radio. The stack is declared
   and `tink plan` accepts it; nothing about those apps running is claimed. Zigbee2MQTT's broker is in the `home` stack, on

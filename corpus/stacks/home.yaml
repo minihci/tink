@@ -1,6 +1,6 @@
 # The stack "home": Home Assistant, its Mosquitto broker, a MariaDB recorder, Node-RED, the Matter server and the Wyoming voice trio (Piper,
 # Whisper, openWakeWord). Imported from compose files made of the corpus pages (corpus/home-assistant, mosquitto, mariadb, node-red,
-# matterjs-server, piper, whisper, openwakeword) with `tink import`; the lines marked "server:" were written by hand (blog.yaml says
+# matterjs-server, piper, whisper, openwakeword) with `tink compose import`; the lines marked "server:" were written by hand (blog.yaml says
 # what the network lines are for). The pages of Home Assistant and the Matter server ask for host networking, which the importer refuses
 # (docs/docker-to-tink.md); the stack leaves the key out, so those apps run on the stack's bridge and discovery by multicast is not measured
 # (README.md). Piper and Whisper write the image's entrypoint out, because a command after the image replaces it (the importer does this
@@ -223,5 +223,5 @@ kind: file                                # server: the page says the config dir
 name: mosquitto-conf
 instance: mosquitto
 path: /mosquitto/config/mosquitto.conf
-source_path: files/mosquitto.conf
+from: files/mosquitto.conf
 restart: true

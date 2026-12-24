@@ -64,7 +64,7 @@ func TestValidate_RejectsFieldNotOwnedByKind(t *testing.T) {
 		{"incus with devices", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Devices: map[string]map[string]string{"eth0": {"type": "nic"}}}},
 		{"image with vm", Resource{Kind: KindImage, Name: "x", Alias: "a", Source: "s", VM: true}},
 		{"incus with triggers", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Triggers: []string{"t"}}},
-		{"incus with agent_timeout", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Wait: time.Second}},
+		{"incus with wait", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Wait: time.Second}},
 		{"file with check", Resource{Kind: KindFile, Name: "x", Instance: "i", Path: "/x", Check: []string{"true"}}},
 		{"exec with pool", Resource{Kind: KindExec, Name: "x", Instance: "i", Check: []string{"true"}, Command: []string{"true"}, Pool: "default"}},
 		{"exec with path", Resource{Kind: KindExec, Name: "x", Instance: "i", Check: []string{"true"}, Command: []string{"true"}, Path: "/x"}},
@@ -85,7 +85,7 @@ func TestValidate_AllowsExecOwnFields(t *testing.T) {
 	}
 	triggersBased := Resource{Kind: KindExec, Name: "x", Instance: "i", Triggers: []string{"t"}, Command: []string{"true"}, Wait: 45 * time.Second}
 	if err := Validate(triggersBased); err != nil {
-		t.Errorf("triggers-based exec with agent_timeout: Validate() error = %v", err)
+		t.Errorf("triggers-based exec with wait: Validate() error = %v", err)
 	}
 }
 

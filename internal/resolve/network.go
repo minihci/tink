@@ -26,8 +26,8 @@ import (
 //   - Manages type bridge only. A network that exists but is not a bridge, or is not managed by Incus at all (the host's own LAN bridge, a
 //     physical NIC), is BLOCKED, never created over and never changed. That is the safety the whole kind rests on.
 //   - Treats a change to a bridge that instances are using as dangerous. Changing its address, NAT or DNS can interrupt every instance on it, so
-//     plan names the instances and apply refuses unless the resource says `allow_disruption: true`. It is the network version of
-//     on_image_change: report: the default is to say, not to do. A description-only change is harmless and is never blocked.
+//     plan names the instances and apply refuses unless the resource says `disruptive: true`. It is the network version of
+//     update: report: the default is to say, not to do. A description-only change is harmless and is never blocked.
 //   - Compares only the keys the stack declares (diffConfig), so the keys Incus generated (volatile.*, a concrete address where `auto` was asked
 //     for) are never drift. The one exception is spelled out in networkWanted.
 //
@@ -81,7 +81,7 @@ func networkWanted(current, desired map[string]string) map[string]string {
 
 // isACLKey says whether a network config key attaches ACLs (security.acls) or sets what happens to traffic no ACL rule matched
 // (security.acls.default.{ingress,egress}.{action,logged}). The disruption guard does not count a change to them as disruption, so attaching or
-// changing an ACL on a bridge that instances are using needs no allow_disruption: true.
+// changing an ACL on a bridge that instances are using needs no disruptive: true.
 //
 // Why: Incus applies them as a live change to its own nftables chains (acl.<bridge> and friends), not a reconfiguration of the bridge, so nothing is
 // restarted and no address, NAT or DNS moves. [lab] On 2026-10-13 an ACL was created, given a rule and attached to a bridge with running instances, and
@@ -177,7 +177,7 @@ func planNetwork(server incus.InstanceServer, r Resource, stack string) (Planned
 		list := strings.Join(users, ", ")
 		if !r.Disruptive {
 			plan.Action = ActionBlocked
-			plan.Findings = append(plan.Findings, finding.Errorf(reasonNetworkDisruption, "", "changing a bridge that %d instance(s) use can interrupt their traffic (%s); nothing was changed. Set allow_disruption: true on this resource to apply it", len(users), list))
+			plan.Findings = append(plan.Findings, finding.Errorf(reasonNetworkDisruption, "", "changing a bridge that %d instance(s) use can interrupt their traffic (%s); nothing was changed. Set disruptive: true on this resource to apply it", len(users), list))
 		} else {
 			plan.Findings = append(plan.Findings, finding.Warnf(reasonNetworkAffectsUsers, "", "affects %d instance(s): %s", len(users), list))
 		}

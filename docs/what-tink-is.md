@@ -20,7 +20,7 @@ What tink must remember it writes on the objects themselves, under `user.tink.*`
 ## How to get a stack
 
 - **`tink run`** takes a `docker run` line and creates the instance: the quick way in ([docker-to-tink.md](docker-to-tink.md)).
-- **`tink import`** turns a Compose file into a stack ([import.md](import.md)).
+- **`tink compose import`** turns a Compose file into a stack ([import.md](import.md)).
 - **`tink export`** writes the stack for instances that already exist, and checks it by planning it: `no changes` is the goal ([export.md](export.md)).
 - Or write it by hand: `config:` and `devices:` are Incus's own keys, so what `incus config show` prints pastes in.
 

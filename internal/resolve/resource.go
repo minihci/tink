@@ -274,7 +274,7 @@ type Resource struct {
 	// wall-clock terms instead of two coupled, cadence-shaped ones.
 	Wait time.Duration
 
-	// Exec-only. How long one guest command (check, check_output's command, or command) may run before it is abandoned and the resource
+	// Exec-only. How long one guest command (check, expect's command, or command) may run before it is abandoned and the resource
 	// fails. Zero means incusapi.DefaultExecTimeout. Without a bound, one check that hangs hangs the whole plan. It is per attempt, so it
 	// is separate from Wait, which is how long to wait for a booting VM's agent.
 	Timeout time.Duration

@@ -12,7 +12,7 @@ import (
 // marshalled, because a person will edit it: the order of fields, the comments and the quoting are chosen.
 func (im *importer) render(stack string) string {
 	var b strings.Builder
-	b.WriteString("# Imported by `tink import` from a compose file. A starting point to review, not the stack: it states what the compose file\n")
+	b.WriteString("# Imported by `tink compose import` from a compose file. A starting point to review, not the stack: it states what the compose file\n")
 	b.WriteString("# says about the app, and nothing about the server it runs on (its project, network, address or backup).\n")
 	fmt.Fprintf(&b, "kind: stack\nname: %s\n", scalar(stack))
 

@@ -226,9 +226,9 @@ func TestLoadFileRejectsAReferenceInFileContentFromFrom(t *testing.T) {
 		return p
 	}
 	write("pw.conf", "password=${secret:db-password}\n")
-	p := write("tink.yaml", "kind: instance\nname: i\n---\nkind: file\nname: f\ninstance: i\npath: /etc/x\nsource_path: pw.conf\n")
+	p := write("tink.yaml", "kind: instance\nname: i\n---\nkind: file\nname: f\ninstance: i\npath: /etc/x\nfrom: pw.conf\n")
 	if _, err := LoadFile(p); err == nil || !strings.Contains(err.Error(), "secret reference is not allowed") {
-		t.Errorf("a reference arriving through source_path must be rejected like inline content, got %v", err)
+		t.Errorf("a reference arriving through from must be rejected like inline content, got %v", err)
 	}
 }
 

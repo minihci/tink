@@ -188,7 +188,7 @@ func TestLoadFile_NetworkACLRejectedForms(t *testing.T) {
 		{"unknown rule field", "kind: network-acl\nname: a\ningress:\n  - {action: allow, port: 80}\n", "not found in type"},
 		{"unknown resource field", "kind: network-acl\nname: a\nrules: []\n", "not found in type"},
 		{"type is not a field", "kind: network-acl\nname: a\ntype: bridge\n", "not found in type"},
-		{"allow_disruption is the network's", "kind: network-acl\nname: a\nallow_disruption: true\n", `does not use field "Disruptive"`},
+		{"disruptive is the network's", "kind: network-acl\nname: a\ndisruptive: true\n", `does not use field "Disruptive"`},
 		{"pool is not an ACL field", "kind: network-acl\nname: a\npool: default\n", `does not use field "Pool"`},
 		{"ingress on another kind", "kind: network\nname: svc\ningress:\n  - {action: allow}\n", `does not use field "Ingress"`},
 		{"egress on a profile", "kind: profile\nname: p\negress:\n  - {action: allow}\n", `does not use field "Egress"`},
@@ -685,7 +685,7 @@ func TestPlanNetwork_AttachingAnACLToABridgeInUseIsNotDisruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Action != ActionUpdate {
-		t.Fatalf("action = %v (%v), want ActionUpdate: attaching an ACL needs no allow_disruption", p.Action, details(p.Blocked()))
+		t.Fatalf("action = %v (%v), want ActionUpdate: attaching an ACL needs no disruptive", p.Action, details(p.Blocked()))
 	}
 	if len(p.Warnings()) != 0 || len(p.Blocked()) != 0 {
 		t.Errorf("warnings %v blocked %v, want neither", details(p.Warnings()), details(p.Blocked()))
@@ -718,7 +718,7 @@ func TestPlanNetwork_AnACLKeyDoesNotLetADisruptiveKeyThrough(t *testing.T) {
 	// With the consent the resource gives, the warning is about the instances, and the update goes through.
 	r.Disruptive = true
 	if p, _ = planNetwork(&netServer{live: live}, r, ""); p.Action != ActionUpdate || len(p.Warnings()) != 1 {
-		t.Errorf("with allow_disruption: action %v warnings %v", p.Action, details(p.Warnings()))
+		t.Errorf("with disruptive: action %v warnings %v", p.Action, details(p.Warnings()))
 	}
 }
 
@@ -900,7 +900,7 @@ func TestRecipe_TheDocsExampleReproducesTheLabRecipeAndConverges(t *testing.T) {
 		t.Fatalf("want the ACL created before the network that names it, got %v", levels)
 	}
 
-	// The bridge exists already, with two instances on it, as in the lab: attaching the ACL must go through without allow_disruption.
+	// The bridge exists already, with two instances on it, as in the lab: attaching the ACL must go through without disruptive.
 	server := &stackServer{}
 	server.netServer.live = liveBridge(map[string]string{"ipv4.address": "203.0.113.1/24", "ipv4.nat": "true"}, "/1.0/instances/ha-lab?project=ha-eval", "/1.0/instances/mosquitto?project=ha-eval")
 	opts := PlanOptions{}.ForResources(resources)

@@ -29,7 +29,7 @@ It composes with what is already there, because `applyOne` plans each resource i
 A file is placed with its instance when:
 
 1. its `instance:` is an instance this stack declares, **and that instance is a container**. A virtual machine needs its agent running to take a file **[code]**, so it keeps today's behaviour;
-2. its declared content is known now (`content` or `source_path`, read at load): always true for `kind: file`;
+2. its declared content is known now (`content` or `from`, read at load): always true for `kind: file`;
 3. everything it waits for is the instance or another such file. A file that `depends_on` an exec, or on anything else that must have happened first, is left to its own turn. This is worked out to a fixed point: removing one file can make another ineligible;
 4. (added later) its path is not under a disk-device mount, or the mount is a custom volume it can be written into. See "Files under a mount".
 
@@ -226,7 +226,7 @@ content: ...
 - A file that exists and is empty counts as present.
 - The default stays converge: a file without `seed` behaves as before.
 - It holds for each way a file is written: the instance's file API, a custom volume's when the instance is not running, and the placement before the first start. In that last case an image that ships the file keeps its own: the plan before the instance exists cannot see it, so the write looks first.
-- A `check_output.equals` that names a seed file is a load error: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
+- An `expect.equals` that names a seed file is a load error: its declared content is only what the file started with, so the live output would be compared with something the file no longer holds.
 - A directory at the path is an error (`PATH on INSTANCE is a directory`), as it is for a file without `seed`. Before this slice an instance file read of a directory had no reader to close; it now says so.
 - Parent directories are made as for any file (above), so `/config/.storage/http` on a fresh volume works with `seed`.
 

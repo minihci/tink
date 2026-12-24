@@ -636,7 +636,7 @@ func TestPlanSaysTheRecordIsMissingOrChangedInGroupedLinesAndNeverItsValue(t *te
 	}
 }
 
-// A bridge that instances use is not changed by removing what the stack applied to it without allow_disruption: true, unless it is the ACL attachment.
+// A bridge that instances use is not changed by removing what the stack applied to it without disruptive: true, unless it is the ACL attachment.
 func TestRemovingAKeyFromABridgeThatInstancesUseNeedsDisruptive(t *testing.T) {
 	before := declare(KindNetwork, map[string]string{"ipv4.nat": "true", "security.acls": "lan"}, nil, nil)
 	for _, c := range []struct {

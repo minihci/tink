@@ -15,7 +15,7 @@ const (
 	reasonImageDriftIgnored    = "image drift ignored"
 	reasonImageUnverified      = "image could not be verified"
 	reasonRebuildUnverified    = "rebuild will not act on an unverified image"
-	reasonImageDriftBlocks     = "image drift with on_image_change: report"
+	reasonImageDriftBlocks     = "image drift with update: report"
 	reasonWithheldChanges      = "changes withheld until the instance matches the YAML"
 	reasonProfilesMissing      = "profiles are not on the instance"
 	reasonSecretUnresolved     = "a secret could not be resolved"

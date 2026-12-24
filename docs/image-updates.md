@@ -15,12 +15,12 @@ reasoning behind the shape of it, see [Why these rules](#why-these-rules).
 
 An instance whose image matches its YAML plans exactly as before. One whose
 image does not match is reported as drift, and its disposition depends on
-its `on_image_change` policy (below):
+its `update` policy (below):
 
 ```
 instance/ha: BLOCKED []
     drift: image: "ghcr.io/home-assistant/home-assistant:2026.9.4" resolves to abc1634ab347, but the instance was built from 7d7a19271ad2 (ghcr.io/home-assistant/home-assistant:2026.9.1)
-    blocked: image drift with on_image_change: report -- nothing on this instance is changed (set on_image_change: ignore to accept it, or on_image_change: rebuild to converge it)
+    blocked: image drift with update: report -- nothing on this instance is changed (set update: ignore to accept it, or update: rebuild to converge it)
 ```
 
 The four dispositions an instance can have are `no changes`, `would update`
@@ -59,7 +59,7 @@ lookup fails for any other reason. Local aliases (images imported with
 registry. Images from simplestreams or other non-OCI remotes are not
 compared at all.
 
-## `on_image_change`
+## `update`
 
 An instance-only field. It says what `apply` may do when the instance's
 image no longer matches the YAML.
@@ -75,7 +75,7 @@ with `report`, a YAML change either takes effect on an instance entirely or
 not at all. Set `ignore` on an instance whose image you deliberately manage
 some other way.
 
-A second field, `snapshot_volumes`, applies only with `rebuild`; see below.
+A second field, `snapshot`, applies only with `rebuild`; see below.
 
 ## Pinning an image by digest
 
@@ -95,7 +95,7 @@ For a multi-arch image this is the digest of the index, which is what you
 want. A pin cannot move, so the target of a rebuild is exactly what you
 reviewed.
 
-## Rebuilding: `on_image_change: rebuild`
+## Rebuilding: `update: rebuild`
 
 ```yaml
 kind: storage-volume
@@ -105,8 +105,8 @@ pool: default
 kind: instance
 name: ha
 image: ghcr:home-assistant/home-assistant:2026.9.4@sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76
-on_image_change: rebuild
-snapshot_volumes: true
+update: rebuild
+snapshot: true
 profiles:
   - default
 devices:
@@ -138,7 +138,7 @@ before anything is pulled, stopped or deleted:
 2. **Pre-pull.** The pinned image is copied into the local image store while
    the instance is still running, so downtime does not include the download.
 3. **Stop** the instance, if it was running.
-4. **Snapshot volumes**, if `snapshot_volumes: true`: every custom volume
+4. **Snapshot volumes**, if `snapshot: true`: every custom volume
    attached to the instance is snapshotted as `tink-pre-rebuild-<UTC time>`.
    This is after the stop, so the copy is consistent.
 5. **Rebuild** from the local image.
@@ -240,7 +240,7 @@ running `apply` again.
 
 ### Rolling back
 
-Rollback is a procedure, not a command. With `snapshot_volumes: true` the volumes
+Rollback is a procedure, not a command. With `snapshot: true` the volumes
 were snapshotted immediately before the rebuild:
 
 ```

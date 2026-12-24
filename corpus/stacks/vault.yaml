@@ -1,5 +1,5 @@
 # The stack "vault": Vaultwarden, and the one stack here with a real backup policy. Imported from the project's compose file with
-# `tink import`; the lines marked "server:" were written by hand (blog.yaml says what the network lines are for).
+# `tink compose import`; the lines marked "server:" were written by hand (blog.yaml says what the network lines are for).
 kind: stack
 name: vault
 project: corpus-vault                     # server: a project of its own

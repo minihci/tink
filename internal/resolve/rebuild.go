@@ -15,7 +15,7 @@ import (
 	"github.com/minihci/tink/internal/instance"
 )
 
-// on_image_change: rebuild -- converge an image change by rebuilding the
+// update: rebuild -- converge an image change by rebuilding the
 // instance root filesystem onto the new image. Opt-in per instance, OCI app
 // containers only. See the design note for the reasoning; the facts below were
 // each verified against Incus source or a live daemon:
@@ -86,11 +86,11 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 	}
 
 	if current.Type != "container" {
-		block(reasonRebuildNotContainer, "on_image_change: rebuild supports containers only; %s is a %s", r.Name, current.Type)
+		block(reasonRebuildNotContainer, "update: rebuild supports containers only; %s is a %s", r.Name, current.Type)
 		return p
 	}
 	if current.Config["image.type"] != "oci" {
-		block(reasonRebuildNotOCI, "on_image_change: rebuild is for OCI app containers; %s was not built from an OCI image (image.type=%q)", r.Name, current.Config["image.type"])
+		block(reasonRebuildNotOCI, "update: rebuild is for OCI app containers; %s was not built from an OCI image (image.type=%q)", r.Name, current.Config["image.type"])
 	}
 
 	if names, err := server.GetInstanceSnapshotNames(r.Name); err != nil {

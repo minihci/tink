@@ -39,7 +39,7 @@ tink plan status.yaml          # no changes
 `config:` and `devices:` are Incus's own keys, so what `incus config show` prints pastes in. There are three other ways to get a stack:
 
 - `tink run` takes a `docker run` line and creates the instance ([docs/docker-to-tink.md](docs/docker-to-tink.md));
-- `tink import` turns a Compose file into a stack ([docs/import.md](docs/import.md));
+- `tink compose import` turns a Compose file into a stack ([docs/import.md](docs/import.md));
 - `tink export` writes the stack for instances that already exist, and checks it by planning it ([docs/export.md](docs/export.md)).
 
 [corpus/stacks/](corpus/stacks/README.md) has ten stacks made from popular projects' own install pages.
@@ -52,7 +52,7 @@ tink plan status.yaml          # no changes
 | `tink plan explain` | shows what the passes that run before a plan filled in: the stack's defaults, the image names ([docs](docs/plan-explain.md)) | live on Incus 7.8 (L-2026-12-24) |
 | `tink run` | a `docker run` line, translated onto Incus ([flag table](internal/dockerrun/DESIGN.md)) | live on a disposable host |
 | `tink export` | live instances back into a stack that plans as no changes ([docs](docs/export.md)) | live: an instance made with `tink run`, and a real Mosquitto |
-| `tink import` | a Compose file in, a stack out, or a refusal that names the key ([docs](docs/import.md)) | unit-tested against the compose files of 17 popular projects (14 of 18 import, 4 are refused with a reason); imported stacks were applied on local servers and answered |
+| `tink compose import` | a Compose file in, a stack out, or a refusal that names the key ([docs](docs/import.md)) | unit-tested against the compose files of 17 popular projects (14 of 18 import, 4 are refused with a reason); imported stacks were applied on local servers and answered |
 | `tink secret` | secrets encrypted with age in a file you can commit ([docs](docs/secrets.md)) | live on a real stack |
 | `tink backup run` / `restore` / `verify` / `forget` | copies of storage volumes to another pool or another Incus server, and restores that prove a copy is usable ([docs](docs/volume-backup.md)) | live: pool targets and an Incus remote over a tunnel |
 | `tink helper install` / `upgrade` / `remove` / `remote` / `status` | the helper: an Incus instance that runs `tink daemon run`, so scheduled work needs nothing installed on the host ([docs](docs/helper.md)) | live: installed from the published image, made the scheduled copies on its own, restarted after being killed, upgraded between releases. A host reboot has not been tried |
@@ -66,11 +66,11 @@ tink plan status.yaml          # no changes
 |---|---|
 | `stack` | the stack's name, a default project, and `defaults:` for what every resource repeats ([docs](docs/stack-defaults.md)) |
 | `project`, `profile` | Incus's own |
-| `network` | a managed bridge. A change to a bridge that instances are using is blocked unless the resource says `allow_disruption: true` ([docs](docs/network.md)) |
+| `network` | a managed bridge. A change to a bridge that instances are using is blocked unless the resource says `disruptive: true` ([docs](docs/network.md)) |
 | `network-acl` | a list of firewall rules, attached to a bridge or a NIC with `security.acls`. The rules of a declared ACL are converged: a rule dropped from the stack is removed ([docs](docs/network-acl.md)) |
 | `storage-volume` | a custom volume, with a `backup:` block: snapshots, copies, a verification, or `none:` with a reason ([docs](docs/volume-backup.md)) |
 | `backup-target` | where copies go: a pool, or another Incus server |
-| `instance` | a container, an OCI application container or a VM. `on_image_change` says what happens when its image moves: report, ignore, or rebuild ([docs](docs/image-updates.md)) |
+| `instance` | a container, an OCI application container or a VM. `update` says what happens when its image moves: report, ignore, or rebuild ([docs](docs/image-updates.md)) |
 | `file` | a file in an instance, placed before its first start when it is new ([docs](docs/first-start-files-design.md)) |
 | `exec` | a command in an instance, guarded so that it runs only when needed ([docs](docs/exec-output-check-design.md)) |
 | `image` | an image the server should hold |
@@ -123,10 +123,10 @@ On Windows the archive holds `tink.exe` and is also a `.tar.gz`, which the `tar.
 cmd/tink/            thin CLI entrypoint (cobra) - argument parsing only
 internal/incusapi/   shared Incus API client, used by every capability
 internal/incusconf/  the Incus client configuration (and built-in image remotes), for --remote
-internal/dockerrun/  tink run, and the docker-run translation tink import shares - see internal/dockerrun/DESIGN.md
+internal/dockerrun/  tink run, and the docker-run translation tink compose import shares - see internal/dockerrun/DESIGN.md
 internal/instance/   the instance engine: create, apply config, start, qualify. What applying an instance IS; tink run, plan apply and the helper all use it
 internal/imageconfig/ an OCI image's own ENTRYPOINT and CMD, read from its registry (Incus keeps them merged), for tink run
-internal/compose/    tink import - a compose file in, a stack out (docs/import.md)
+internal/compose/    tink compose import - a compose file in, a stack out (docs/import.md)
 internal/prepare/    the one preparation `plan` and `plan apply` share: load, defaults, secrets, connect, qualify images, build the levels, in that order
 internal/explain/    tink plan explain: what each pass of prepare made
 internal/resolve/    tink plan / tink plan apply - see docs/resolver-architecture.md

@@ -23,7 +23,7 @@ import (
 // (a single fast read, no sleep loop) -- but reusing the real budget
 // here would mean a plain `tink plan` after any restart silently blocks
 // for the full budget (30s by default, or however long a slower guest's
-// agent_timeout says) before printing anything, and hard-fails the
+// wait says) before printing anything, and hard-fails the
 // *entire* plan if that budget runs out, unlike every other kind's
 // lenient "would create" treatment of a not-yet-ready target. One fast
 // attempt is enough to tell "converged" from "not yet, guest still
@@ -105,7 +105,7 @@ func execConverged(ctx context.Context, server incus.InstanceServer, r Resource,
 	return converged, err
 }
 
-// execState is execConverged with the reason it is not converged, for the guard that has one to give (check_output). A guard that has none
+// execState is execConverged with the reason it is not converged, for the guard that has one to give (expect). A guard that has none
 // returns an empty reason.
 func execState(ctx context.Context, server incus.InstanceServer, r Resource, attempts int, delay time.Duration) (converged bool, why string, err error) {
 	inst, _, found, err := incusapi.LookupInstance(server, r.Instance)
@@ -190,7 +190,7 @@ func runExec(ctx context.Context, server incus.InstanceServer, r Resource) error
 		return fmt.Errorf("running %v on %s: exit %d: %s", r.Command, r.Instance, code, output)
 	}
 
-	// The check_output guard can say, right away and for free, whether the command took effect; a change reported as made that did not take effect
+	// The expect guard can say, right away and for free, whether the command took effect; a change reported as made that did not take effect
 	// would otherwise only show up as the next plan's surprise.
 	if r.Expect != nil {
 		ok, why, err := execState(ctx, s, r, attempts, delay)

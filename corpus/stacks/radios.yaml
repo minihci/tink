@@ -1,5 +1,5 @@
 # The stack "radios": the three apps that need a radio on the host, declared and planned, never applied (README.md): Zigbee2MQTT, Z-Wave
-# JS UI and the OpenThread border router. Zigbee2MQTT and Z-Wave JS UI are what `tink import` writes for compose files made of
+# JS UI and the OpenThread border router. Zigbee2MQTT and Z-Wave JS UI are what `tink compose import` writes for compose files made of
 # the corpus pages; the border router's page has only a `docker run` line, so its instance is written by hand from it. The lines marked
 # "server:" were written by hand (blog.yaml says what the network lines are for).
 #

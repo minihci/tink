@@ -3,7 +3,7 @@
 **Status: built, unit-tested against a fake Incus server, and run live once.** On the lab host (Incus 7.5.1, 2026-10-12) it created a bridge together with the three
 instances on it, the next `plan` said `no changes` on every resource, the disruption guard blocked a change to that bridge and named its three instances, and
 `plan` read the host's own `incusbr0` (21 instances) as `no changes` with `auto` addresses and its LAN bridge `br0` as BLOCKED. Apply of an *update* to a bridge,
-and `allow_disruption: true`, have only the fake-server tests. Claims are marked **[code]**, **[docs]** (upstream Incus documentation), **[verified]** or **[hypothesis]**.
+and `disruptive: true`, have only the fake-server tests. Claims are marked **[code]**, **[docs]** (upstream Incus documentation), **[verified]** or **[hypothesis]**.
 
 ## What it is for
 
@@ -37,7 +37,7 @@ own `<name>.incus` namespace.
 | `name` | The network's name, which is also its bridge interface name: at most 15 characters, letters, digits, `_`, `.`, `-` |
 | `config` | The Incus network config (`ipv4.address`, `ipv4.nat`, `ipv6.address`, `dns.domain`, `raw.dnsmasq`, ...). Only the keys you list are compared and written |
 | `description` | The network's description |
-| `allow_disruption` | `true` lets apply change the config of a bridge that instances are using (see below). Default `false` |
+| `disruptive` | `true` lets apply change the config of a bridge that instances are using (see below). Default `false` |
 
 A `project:` is a load error: networks are server-global unless a project has `features.networks`, which needs OVN, and tink does not manage OVN **[docs]**. There is no `type:`; this kind manages bridges.
 
@@ -47,7 +47,7 @@ A `project:` is a load error: networks are server-global unless a project has `f
 - **Present and equal:** `no changes`. Keys Incus added itself (`volatile.*`, the concrete subnet it picked) are never drift; the comparison is one-directional, as for profiles.
 - **`auto` addresses:** Incus stores the address it picked, not the word `auto`. So a declared `auto` is satisfied by any real address and is never written over one, because writing it would ask Incus to pick a new subnet and move every instance on the bridge. If the network has no address (or `none`) a declared `auto` is a change.
 - **Present and different, nothing on it:** `would update`; apply merges the declared keys into the live config.
-- **Present and different, instances on it:** `BLOCKED`, naming the instances, and nothing is written. Changing a bridge's address, NAT or DNS can interrupt every instance on it **[hypothesis: which keys; the guard treats every config change alike to stay safe]**. `allow_disruption: true` on the resource turns the block into an update with an `affects N instance(s): ...` warning. A description-only change is harmless and is never blocked. The ACL keys (`security.acls` and `security.acls.default.*`) are the exception: attaching or changing an ACL is a live firewall change and is not counted, see [`network-acl.md`](network-acl.md). This is the network version of `on_image_change: report`: the default is to say, not to do.
+- **Present and different, instances on it:** `BLOCKED`, naming the instances, and nothing is written. Changing a bridge's address, NAT or DNS can interrupt every instance on it **[hypothesis: which keys; the guard treats every config change alike to stay safe]**. `disruptive: true` on the resource turns the block into an update with an `affects N instance(s): ...` warning. A description-only change is harmless and is never blocked. The ACL keys (`security.acls` and `security.acls.default.*`) are the exception: attaching or changing an ACL is a live firewall change and is not counted, see [`network-acl.md`](network-acl.md). This is the network version of `update: report`: the default is to say, not to do.
 - **A key you stop declaring:** one that tink applied before is removed from the bridge, under the same guard as any other change ([the applied record](ownership.md#the-applied-record)); a key that was set by hand stays, and is listed as not in the stack.
 
 ## What it refuses to touch

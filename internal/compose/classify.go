@@ -2,7 +2,7 @@ package compose
 
 // How each field of run.Options reaches the importer, or why it does not (#205).
 //
-// tink run and tink import share the translation (run.Build) but not the front door: the importer fills run.Options key by key from a compose
+// tink run and tink compose import share the translation (run.Build) but not the front door: the importer fills run.Options key by key from a compose
 // service. A flag added to tink run therefore never reaches import unless someone remembers, which is how devices, privileged and a tmpfs came to
 // be accepted by one and refused by the other. This table is the reminder that cannot be skipped: TestEveryRunOptionIsClassified walks run.Options
 // by reflection and fails on a field that is not here, so adding a flag to tink run forces the decision in the same change.

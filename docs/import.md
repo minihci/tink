@@ -1,10 +1,10 @@
-# `tink import`: a compose file in, a stack out
+# `tink compose import`: a compose file in, a stack out
 
 **Status: built as a spike for the proposal in #179, unit-tested against the survey's compose files, and run live on a local Incus 7.5.1 server (L-2026-10-21b): five imported stacks (Vaultwarden, Uptime Kuma, Audiobookshelf, Actual Budget, WordPress with MySQL) were applied with `tink plan apply`, each answered on its port, and a second plan said no changes. #205 widened the subset to what `tink run` already accepts (`privileged`, `devices`, tmpfs) and added three tests so the two cannot drift; a stack with those keys was applied on a local Incus 7.5.1 server, the tmpfs sizes and the device were there, and a second plan said no changes.** Claims are marked **[code]**, **[lab]** or **[corpus]**.
 
 ```
-tink import compose.yaml > tink.yaml          # warnings and notes go to stderr, the stack to stdout
-tink import --stack blog compose.yaml         # name the stack when the file has no name:
+tink compose import compose.yaml > tink.yaml          # warnings and notes go to stderr, the stack to stdout
+tink compose import --stack blog compose.yaml         # name the stack when the file has no name:
 ```
 
 It is `tink run` for a compose file. Each service becomes the same options `tink run` takes and goes through the same translation (`internal/dockerrun`), so a port or a volume means the same thing in both **[code]**. What it writes is a stack you keep and edit; nothing reads the compose file again, and tink holds no record of the import.
@@ -47,7 +47,7 @@ The stack the importer writes names no network: each instance joins the network 
 
 One thing a compose file says about networks would be lost that way, so it is read. Compose lets a service send traffic out unless every network it is on is `internal: true`. A service with no `networks:` key is on the project's `default` network, which a file can mark internal too; a network the file does not define counts as not internal. For each service that compose would keep from sending traffic out, the importer warns, by name, that the stack it wrote does not, and says how to get the same: a `kind: network-acl` with no egress rule, attached to the instance's NIC. The corpus has one such file (Whisper's page, "Running Without Internet Access"). **[code]**
 
-## Why `tink run` and `tink import` cannot drift (#205)
+## Why `tink run` and `tink compose import` cannot drift (#205)
 
 Import builds on `tink run`'s translation, but fills its options key by key, so a flag added to `tink run` would not reach import by itself. That is how `devices`, `privileged` and a tmpfs came to be accepted by one door and refused by the other. Three tests close that **[code]**:
 
@@ -70,7 +70,7 @@ The imported stacks of five apps were applied on a local server and answered **[
 
 ## What the second set did (the Home Assistant companions, #204 and #205)
 
-The install pages added by #204 give seven more compose examples, and Home Assistant's own is an eighth. On `main` before #205, `tink import` took one of the seven (Node-RED) and refused six, for `network_mode: host` (4), `devices` (2), `privileged`, a `tmpfs` volume, `read_only`, `security_opt` and `${VAR}` forms (3) (`corpus/status.md`). #205 added `privileged`, `devices`, `tmpfs` and `shm_size`, read `$VAR` and a default that is itself a variable, and gave the refusals that remain a way out. Run over the same pages again **[code: `tink import` on each example, 2026-10-23]**:
+The install pages added by #204 give seven more compose examples, and Home Assistant's own is an eighth. On `main` before #205, `tink compose import` took one of the seven (Node-RED) and refused six, for `network_mode: host` (4), `devices` (2), `privileged`, a `tmpfs` volume, `read_only`, `security_opt` and `${VAR}` forms (3) (`corpus/status.md`). #205 added `privileged`, `devices`, `tmpfs` and `shm_size`, read `$VAR` and a default that is itself a variable, and gave the refusals that remain a way out. Run over the same pages again **[code: `tink compose import` on each example, 2026-10-23]**:
 
 | Example | Result |
 |---|---|

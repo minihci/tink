@@ -75,7 +75,7 @@ func TestLoadFile_Network(t *testing.T) {
 kind: network
 name: svc
 description: the service bridge
-allow_disruption: true
+disruptive: true
 config:
   ipv4.address: 203.0.113.1/24
   ipv4.nat: "true"
@@ -107,7 +107,7 @@ func TestLoadFile_NetworkRejectedForms(t *testing.T) {
 		{"image is not a network field", "kind: network\nname: svc\nimage: images:debian/12\n", `does not use field "Image"`},
 		{"unknown field", "kind: network\nname: svc\ntype: bridge\n", "not found in type"},
 		{"description on another kind", "kind: profile\nname: p\ndescription: nope\n", `does not use field "Description"`},
-		{"allow_disruption on another kind", "kind: profile\nname: p\nallow_disruption: true\n", `does not use field "Disruptive"`},
+		{"disruptive on another kind", "kind: profile\nname: p\ndisruptive: true\n", `does not use field "Disruptive"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -234,7 +234,7 @@ func TestPlanNetwork_DifferenceOnABridgeInUseIsBlockedAndNamesTheInstances(t *te
 		t.Errorf("a blocked plan still shows what it would change, got %v", p.Changes)
 	}
 	why := strings.Join(details(p.Blocked()), " ")
-	for _, want := range []string{"2 instance(s)", "ha-eval/ha", "mosquitto", "allow_disruption: true"} {
+	for _, want := range []string{"2 instance(s)", "ha-eval/ha", "mosquitto", "disruptive: true"} {
 		if !strings.Contains(why, want) {
 			t.Errorf("blocked reason %q does not mention %q", why, want)
 		}

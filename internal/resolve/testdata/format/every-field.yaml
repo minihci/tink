@@ -1,0 +1,176 @@
+# One example of every kind and every field a stack file may hold. format_test.go loads it and fails when a kind or a field of the format has no
+# example here, so a field cannot be added, renamed or removed without this file changing.
+kind: stack
+name: every
+project: every
+ownership: explicit
+defaults:
+  instance:
+    config:
+      boot.autostart: "true"
+    devices:
+      nic:
+        name: eth0
+  storage-volume:
+    backup:
+      none: "a fixture: nothing here is worth a copy"
+---
+kind: project
+name: every
+config:
+  features.profiles: "true"
+---
+kind: network-acl
+name: every-acl
+description: who may reach the apps
+config:
+  user.note: written by hand
+ingress:
+  - {action: allow, state: enabled, source: 192.0.2.10/32, protocol: tcp, destination_port: "8080"}
+egress:
+  - {action: allow, state: enabled, destination: 198.51.100.0/24}
+---
+kind: network
+name: every0
+description: the stack's bridge
+disruptive: true
+config:
+  ipv4.address: 203.0.113.1/24
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: every-acl
+---
+kind: profile
+name: base
+config:
+  limits.memory: 1GiB
+devices:
+  eth0: {type: nic, name: eth0, network: every0}
+---
+kind: backup-target
+name: other-pool
+location: same-host
+engine: incus
+pool: slow
+---
+kind: backup-target
+name: nas
+location: other-host
+engine: incus
+remote: nas
+pool: backups
+address: https://192.0.2.20:8443
+fingerprint: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+---
+kind: storage-volume
+name: data
+pool: default
+config:
+  size: 10GiB
+backup:
+  snapshots:
+    schedule: "@daily"
+    retain: 7d
+  copies:
+    - {target: other-pool, schedule: "@daily", retain: 14d}
+    - {target: nas, schedule: "@weekly", retain: 8w}
+  verify:
+    every: weekly
+    check:
+      image: docker-oci:library/alpine:3
+      command: [test, -s, /data/app.db]
+      mount: /data
+---
+kind: storage-volume
+name: cache
+pool: default
+backup:
+  verify: monthly
+  snapshots:
+    schedule: "@daily"
+    retain: 3d
+---
+kind: storage-volume
+name: scratch
+pool: default
+backup:
+  none: "rebuilt from the data volume"
+---
+kind: image
+name: os
+alias: os-x86-64
+source: files/os.qcow2
+architecture: x86_64
+properties:
+  os: example
+---
+kind: instance
+name: app
+image: docker-oci:library/caddy:2@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+profiles: [base]
+update: rebuild
+snapshot: true
+restart: true
+depends_on: [cache]
+config:
+  environment.TOKEN: ${secret:app-token}
+devices:
+  data: {type: disk, pool: default, source: data, path: /data}
+---
+kind: instance
+name: scratch-vm
+image: images:debian/13
+vm: true
+ephemeral: true
+update: ignore
+---
+kind: file
+name: app-conf
+instance: app
+path: /etc/app.conf
+from: files/app.conf
+restart: true
+---
+kind: file
+name: app-seed
+instance: app
+path: /data/first-run
+content: "written once\n"
+seed: true
+---
+kind: exec
+name: reload
+instance: app
+command: [app, reload]
+expect:
+  command: [cat, /etc/app.conf]
+  equals: app-conf
+wait: 45s
+timeout: 2m
+---
+kind: exec
+name: migrate
+instance: app
+command: [app, migrate]
+check: [app, migrated]
+---
+kind: exec
+name: warm
+instance: app
+command: [app, warm]
+triggers: ["v1"]
+---
+kind: incus
+name: pool-note
+check: [storage, show, default]
+command: [storage, set, default, user.note=checked]
+---
+kind: helper
+name: helper
+project: every-helper
+image: docker-oci:library/alpine:3
+pool: default
+network: every0
+timezone: Europe/Amsterdam
+remotes: [nas]
+authz: narrow

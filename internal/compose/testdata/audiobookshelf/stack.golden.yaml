@@ -1,4 +1,4 @@
-# Imported by `tink import` from a compose file. A starting point to review, not the stack: it states what the compose file
+# Imported by `tink compose import` from a compose file. A starting point to review, not the stack: it states what the compose file
 # says about the app, and nothing about the server it runs on (its project, network, address or backup).
 kind: stack
 name: audiobookshelf

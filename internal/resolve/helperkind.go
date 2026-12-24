@@ -39,7 +39,7 @@ import (
 //
 // The certificate it enrols is another matter: plan says whether it is narrowed, and `authz: narrow` asks for it (helperauthz.go).
 //
-// Not here: a version policy (an `on_version_change: report | upgrade`, like `on_image_change`), adding remotes (they need a token from the other server,
+// Not here: a version policy (an `on_version_change: report | upgrade`, like `update`), adding remotes (they need a token from the other server,
 // which is the user's to give), and the ingress half.
 
 var helperInstanceName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)

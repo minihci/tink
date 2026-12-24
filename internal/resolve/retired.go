@@ -18,9 +18,12 @@ type retiredKey struct {
 	page   string
 }
 
-const publishingPage = "docs/removals/publishing.md"
+const (
+	publishingPage = "docs/removals/publishing.md"
+	formatPage     = "docs/removals/file-format.md"
+)
 
-// retiredKeys is the whole list. App publishing was removed in 0.3.
+// retiredKeys is the whole list. App publishing was removed in 0.3, and six keys were renamed in it.
 var retiredKeys = []retiredKey{
 	{key: "site", advice: "sites went with app publishing, and a stack belongs to no site: remove the line", page: publishingPage},
 	{key: "network", kind: KindStack, advice: "`network: own` went with app publishing: declare the bridge as a kind: network, its rules as a kind: network-acl, and give each instance a NIC on it", page: publishingPage},
@@ -33,6 +36,14 @@ var retiredKeys = []retiredKey{
 	{key: "derive_ingress", advice: "tink no longer works an ACL's rules out from the publishes: write them under ingress:", page: publishingPage},
 	{key: "offer", advice: "it was a field of kind: publish, which was removed", page: publishingPage},
 	{key: "allow", advice: "it was a field of kind: publish, which was removed", page: publishingPage},
+
+	// The six keys renamed in 0.3. Each has the same value under its new name.
+	{key: "source_path", advice: "write from: instead, with the same value", page: formatPage},
+	{key: "on_image_change", advice: "write update: instead, with the same value (report, ignore or rebuild)", page: formatPage},
+	{key: "snapshot_volumes", advice: "write snapshot: instead, with the same value", page: formatPage},
+	{key: "allow_disruption", advice: "write disruptive: instead, with the same value", page: formatPage},
+	{key: "check_output", advice: "write expect: instead, with the same block (command and equals)", page: formatPage},
+	{key: "agent_timeout", advice: "write wait: instead, with the same value", page: formatPage},
 }
 
 // retiredKinds are the kinds that were removed, with what to do about a document of one.

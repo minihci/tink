@@ -97,7 +97,7 @@ One function, `applied.StaleApplied`, decides them, and `plan` and `apply` both 
 - **Never tink's or Incus's own keys.** `StaleApplied` never returns a key under `user.tink.intent.`, `user.tink.outcome.` or `volatile.`, even from a record that lists one.
 - **A secret-named key that is removed is reported without its value** (`(value hidden) -> (unset)`).
 - **A network ACL** replaces a direction it declares as a whole, as before. A direction it no longer declares at all loses the rules the record lists there, and a rule added by hand stays.
-- **A bridge that instances use** counts a removed key as a change to it: it needs `allow_disruption: true` like any other, except an ACL attachment (`security.acls`), for the reason given for the same exception on a set.
+- **A bridge that instances use** counts a removed key as a change to it: it needs `disruptive: true` like any other, except an ACL attachment (`security.acls`), for the reason given for the same exception on a set.
 - **A record that cannot be read** (not JSON, or another protocol) is treated as absent, said in one fixed phrase in `plan`'s grouped line, and replaced by the next apply; nothing is removed because of it.
 
 **Display.** The record is a derived stamp, so it is never a change line and never an exit status, and `plan` never prints its value. Where a declared object that is `here` has no record, or one that this declaration changes, `plan` ends with one more grouped line each, which says only that:

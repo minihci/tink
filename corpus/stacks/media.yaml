@@ -1,6 +1,6 @@
 # The stack "media": Sonarr and qBittorrent. They are two projects' compose files; the stack shares one volume for /downloads between
 # them, which is why they are one stack and one Incus project (a volume cannot cross projects). The compose files' host paths
-# (/path/to/...) are placeholders; they become managed volumes. Imported from the projects' compose files with `tink import`;
+# (/path/to/...) are placeholders; they become managed volumes. Imported from the projects' compose files with `tink compose import`;
 # the lines marked "server:" were written by hand.
 kind: stack
 name: media

@@ -25,7 +25,7 @@ disposable host, and the README's per-command "Status" notes record what has act
 ## What tink is
 
 A single Go binary (`cobra`, module `github.com/minihci/tink`): a convergence tool for Incus. A person declares a workload in a stack file;
-tink makes Incus match it and keeps it matching. Commands: `run`, `import`, `plan` / `plan apply` / `plan explain`, `export`, `daemon`,
+tink makes Incus match it and keeps it matching. Commands: `run`, `compose import`, `plan` / `plan apply` / `plan explain`, `export`, `daemon`,
 `backup`, `secret`, `remote`, `helper`. It talks to Incus through Incus's own Go client (`github.com/lxc/incus/v7`), not by shelling out. The
 exception is a `kind: incus` resource, which runs the command its author wrote.
 
@@ -53,13 +53,14 @@ several files to see are below.
   name-matching (an instance's project, profiles, networks and volume-backed devices) plus explicit `DependsOn`; deliberately not a
   Terraform-style expression language. `Plan` is pure reads; `apply*.go` converges. Design and rationale are in
   `docs/resolver-architecture.md`.
-- **A removed kind or field is a load error that names its fix-up page.** `resolve/retired.go` holds the table (`retiredKeys`, `retiredKinds`); each YAML
+- **The stack file's keys are a written list.** `resolve/format_test.go` holds every key a document may have (one word each; `depends_on` is the exception) and fails when a struct tag is added, renamed or removed without it, or when `resolve/testdata/format/every-field.yaml` has no example of a kind or a key.
+- **A removed or renamed kind or field is a load error that names its fix-up page.** `resolve/retired.go` holds the table (`retiredKeys`, `retiredKinds`); each YAML
   document is checked against it before it is decoded, so the message names the line and says what to write instead. A removal or rename adds a row there,
   and nothing reads the old name.
 - **One finding type.** `internal/finding` is the shape for "something was noticed": severity (error, warning, note), a required reason (a fixed phrase written as a literal where the finding is raised, never built from what was found; `finding.New` refuses an empty one), a subject and a detail. Error means the finding blocks the thing it is about. The backup checks (`backupext`), the helper's health and every plan use it: `PlannedResource.Findings` is the one list, and `Blocked()`, `Warnings()`, `Notes()` and `Drift()` select from it (confirmed image drift is a warning with the reason `resolve.ReasonImageDrift`). `plan` prints them grouped by severity and reason, each group in the order it was raised, so what it prints does not depend on who raised a finding first. `PlannedResource.Changes` stay strings: a change is not a finding. The package imports nothing of tink's.
 - **One result, one state record, one clock.** `internal/observe` (imports only `instant` and `finding`) is what the daemon found and since when: an `observe.Result` (what, resource, a state in `converged`, `blocked`, `skipped` or `failing`, a fixed reason, and `Wrote`, `Restarted`, `Detail` findings and `Err`, which are for the log and never stored). The status document (protocol 3) carries one list, `states`, of `observe.Record`, and a bounded `events` list (`healed`, `restarted`, the most recent 20, no content). One `observe.Clock` keeps `since` while a state and its reason are unchanged, tells a reconciler whether a result was a transition (so a log line is written then), forgets what a pass did not report, and is seeded at startup from the daemon's own stored document (`Publisher.Load`, the same key it publishes), so a restart keeps the `since` a pass confirms; a document that cannot be read seeds nothing. Failing copies are states whose `since` is the `failing-since` stamp, not the clock's. `internal/daemon/reconciler.go` is the event-woken loop that produces results; nothing starts it yet (drift correction, the design's section 4, runs on it). See `docs/helper.md#the-states-list`.
 - **Plan also judges drift and policy**, not just existence: image drift by fingerprint (`volatile.base_image`, not `image.id`,
-  see `imagedrift.go`) driven by an instance's `on_image_change`, and each storage volume's declared backup policy
+  see `imagedrift.go`) driven by an instance's `update`, and each storage volume's declared backup policy
   (`policy.go`, `volumebackup.go`).
 - **Volume backup is split across six packages.** `backupmeta` (what is recorded on a volume, the policy and schedule
   arithmetic; depends on nothing else here but `backupext` and `finding`) is used by `volbackup` (copy/restore/verify), `backuprun` (which copies
