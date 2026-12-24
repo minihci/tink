@@ -46,6 +46,8 @@ var fieldOwners = map[string][]Kind{
 	"Restart":      {KindFile, KindInstance},
 	"Update":       {KindInstance},
 	"Snapshot":     {KindInstance},
+	"State":        {KindInstance},
+	"HealNone":     {KindInstance, KindProfile, KindStorageVolume, KindNetwork, KindNetworkACL},
 	"Check":        {KindIncus, KindExec},
 	"Command":      {KindIncus, KindExec},
 	"Triggers":     {KindExec},
@@ -113,6 +115,9 @@ func Validate(r Resource) error {
 		return err
 	}
 	if err := validateHelper(r); err != nil {
+		return err
+	}
+	if err := validateRunState(r); err != nil {
 		return err
 	}
 	return validateUpdate(r)

@@ -26,7 +26,11 @@ type planServer struct {
 }
 
 func appliedText(config map[string]string, profiles []string) string {
-	rec, _ := applied.Build(applied.Input{Config: config, Profiles: profiles, Withhold: func(string) bool { return false }})
+	in := applied.Input{Config: config, Profiles: profiles, Withhold: func(string) bool { return false }}
+	if profiles != nil { // the instance: its record says how it is declared to run
+		in.RunState = applied.Running
+	}
+	rec, _ := applied.Build(in)
 	return applied.Encode(rec)
 }
 

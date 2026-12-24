@@ -194,6 +194,15 @@ type Resource struct {
 	// instance's custom volumes after the stop and before the rebuild.
 	Snapshot bool
 
+	// State (instance-only) is how the instance is declared to run: "running" (the default, and what an empty value means) or "stopped" (#145). An
+	// instance declared stopped is created and not started, is stopped by apply when it runs, and is never started by apply or by the daemon. It is
+	// kept in the applied record, because the daemon that starts a stopped instance again has no stack file to read it from.
+	State string
+
+	// HealNone is the reason of `heal: {none: REASON}`: the resource opts out of the daemon's correction, which then reports its drift and never
+	// writes it back. On the kinds that carry an applied record. The reason is a person's text; it is kept in the record and shown by plan.
+	HealNone string
+
 	// Incus-only: the escape hatch for anything the `incus` CLI itself can
 	// do that resolve has no first-class resource for -- named, not a
 	// general scripting layer, matching the one real precedent this

@@ -66,12 +66,33 @@ type Record struct {
 	DeviceNames []string                     `json:"device-names,omitempty"`
 	// Profiles is the profile list an instance was created with, as declared.
 	Profiles []string `json:"profiles,omitempty"`
-	// Ingress and Egress are the rules of a network ACL, in the order they were written, for each direction the declaration gave.
-	Ingress []Rule `json:"ingress,omitempty"`
-	Egress  []Rule `json:"egress,omitempty"`
-	// Cut says the record was over MaxRecord, so it keeps names and nothing else: no values, no profiles, no rules.
+	// Ingress and Egress are the rules of a network ACL, in the order they were written, for each direction the declaration gave. A direction that was
+	// declared empty is an empty list and one that was not declared is absent (omitzero, not omitempty): "nothing may come in" is a rule list to keep.
+	Ingress []Rule `json:"ingress,omitzero"`
+	Egress  []Rule `json:"egress,omitzero"`
+	// State is how an instance was declared to run: Running or Stopped. Empty for every other kind, and for a record written before the field existed,
+	// which says nothing about it.
+	State string `json:"state,omitempty"`
+	// Heal is the resource's opt-out of correction, with its reason (`heal: {none: REASON}`); nil when it has none. The reason is a person's text: it
+	// is shown by plan and never leaves the object.
+	Heal *Heal `json:"heal,omitempty"`
+	// Cut says the record was over MaxRecord, so it keeps names and nothing else: no values, no profiles, no rules. The run state and the opt-out stay.
 	Cut bool `json:"cut,omitempty"`
 }
+
+// The declared run states of an instance.
+const (
+	Running = "running"
+	Stopped = "stopped"
+)
+
+// Heal is the opt-out of correction as the record keeps it.
+type Heal struct {
+	None string `json:"none"`
+}
+
+// OptsOut says the resource asked not to be corrected.
+func (r Record) OptsOut() bool { return r.Heal != nil }
 
 // State is what an object holds, or what a declaration asks it to hold, in the plain shape the two are compared in. For an ACL, a direction whose
 // slice is nil is a direction the declaration does not give (as opposed to one it gives empty).
@@ -89,6 +110,10 @@ type Input struct {
 	Profiles []string
 	Ingress  []Rule
 	Egress   []Rule
+	// RunState is how an instance is declared to run (Running or Stopped), and "" for a kind that does not run.
+	RunState string
+	// HealNone is the reason of `heal: {none: REASON}`, and "" when the resource does not opt out.
+	HealNone string
 	// Withhold says that the value of a key (a config key, or a device field's name) must not be stored: it held a secret, or its name looks like one. Nil
 	// withholds every value, so a caller that forgets it records names and no more.
 	Withhold func(key string) bool
@@ -159,17 +184,28 @@ func Build(in Input) (Record, Report) {
 		}
 	}
 	rec.Profiles = append([]string(nil), in.Profiles...)
-	rec.Ingress = append([]Rule(nil), in.Ingress...)
-	rec.Egress = append([]Rule(nil), in.Egress...)
+	rec.Ingress, rec.Egress = copyRules(in.Ingress), copyRules(in.Egress)
+	rec.State = in.RunState
+	if in.HealNone != "" {
+		rec.Heal = &Heal{None: in.HealNone}
+	}
 
 	if len(Encode(rec)) > MaxRecord {
 		rep.Cut = true
-		rec = Record{Proto: Proto, Cut: true, ConfigNames: namesOf(rec.Config, rec.ConfigNames), DeviceNames: namesOf(rec.Devices, rec.DeviceNames)}
+		rec = Record{Proto: Proto, Cut: true, ConfigNames: namesOf(rec.Config, rec.ConfigNames), DeviceNames: namesOf(rec.Devices, rec.DeviceNames), State: rec.State, Heal: rec.Heal}
 		if len(Encode(rec)) > MaxRecord {
 			rep.None = true
 		}
 	}
 	return rec, rep
+}
+
+// copyRules is a copy of a rule list that keeps the difference between none (nil) and empty.
+func copyRules(in []Rule) []Rule {
+	if in == nil {
+		return nil
+	}
+	return append(make([]Rule, 0, len(in)), in...)
 }
 
 // Encode is the text a record is stored as: one line of JSON, with its keys in order.

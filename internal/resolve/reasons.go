@@ -53,6 +53,7 @@ const (
 	reasonVolumeOtherStack     = "the volume is stamped by another stack"
 	reasonVolumeCreationOnly   = "a creation-only key differs"
 	reasonRecordUnreadable     = "the applied record cannot be read"
+	reasonHealNone             = "the resource opts out of correction"
 	reasonRecordLarge          = "values are too large for the applied record"
 	reasonRecordCut            = "the applied record is cut to names"
 	reasonRecordNone           = "no applied record can be written"

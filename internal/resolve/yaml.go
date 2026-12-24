@@ -81,6 +81,13 @@ type yamlResource struct {
 	Update   string `yaml:"update"`
 	Snapshot bool   `yaml:"snapshot"`
 
+	// Instance-only: "running" (the default) or "stopped" -- see Resource.State.
+	State string `yaml:"state"`
+	// The kinds the daemon corrects: the opt-out, with its reason -- see Resource.HealNone.
+	Heal *struct {
+		None string `yaml:"none"`
+	} `yaml:"heal"`
+
 	// Incus-only. Both are argv for the incus binary, e.g. `command: [image,
 	// import, /path/to.qcow2, --alias, haos-x86-64]` -- never a shell
 	// string, so there's no quoting/escaping question and no way to run
@@ -392,6 +399,14 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 		}
 	}
 
+	healNone := ""
+	if d.Heal != nil {
+		if strings.TrimSpace(d.Heal.None) == "" {
+			return Resource{}, fmt.Errorf("resource %q: heal: none needs a reason (heal: {none: why the daemon should leave this alone})", d.Name)
+		}
+		healNone = d.Heal.None
+	}
+
 	return Resource{
 		Kind:         kind,
 		Name:         d.Name,
@@ -427,6 +442,8 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 		Restart:      d.Restart,
 		Update:       d.Update,
 		Snapshot:     d.Snapshot,
+		State:        d.State,
+		HealNone:     healNone,
 		Check:        d.Check,
 		Command:      d.Command,
 		Triggers:     d.Triggers,

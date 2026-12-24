@@ -46,6 +46,7 @@ type ownFake struct {
 	imageWrites   []api.ImagePut
 	patches       []string // "PATCH path {body}" of each raw request
 	stateChanges  []string // every call that starts, stops, restarts or freezes
+	stateErr      error    // what a state change answers
 
 	interfereProfile func(*api.Profile) // the next profile write is preceded by this other writer's change, and refused with a 412
 }
@@ -182,6 +183,9 @@ func (f *ownFake) UpdateInstance(n string, put api.InstancePut, _ string) (incus
 
 func (f *ownFake) UpdateInstanceState(n string, put api.InstanceStatePut, _ string) (incus.Operation, error) {
 	f.stateChanges = append(f.stateChanges, put.Action+" "+n)
+	if f.stateErr != nil {
+		return nil, f.stateErr
+	}
 	return waitOp{}, nil
 }
 
@@ -195,6 +199,10 @@ func (f *ownFake) RawQuery(method, path string, data any, _ string) (*api.Respon
 		cfg[k] = v
 	}
 	for k, v := range body {
+		if v == "" { // Incus drops a key that is written empty
+			delete(cfg, k)
+			continue
+		}
 		cfg[k] = v
 	}
 	inst.Config = cfg

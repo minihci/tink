@@ -214,10 +214,13 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 	if r.Ephemeral && !current.Ephemeral {
 		changes = append(changes, "ephemeral: false -> true")
 	}
-	// A stack declares its instances running (there is no field to declare one stopped), so one that exists and is Stopped is a start to plan. It is
-	// what a create that failed between the instance existing and its first successful start leaves. Only Stopped counts: the other statuses are
-	// not something a start fixes.
-	if current.Status == "Stopped" {
+	// A stack declares its instances running unless one says `state: stopped` (runstate.go), so one that exists and is Stopped is a start to plan. It
+	// is what a create that failed between the instance existing and its first successful start leaves, and what a person's `incus stop` leaves. Only
+	// Stopped counts: the other statuses are not something a start fixes. One that is declared stopped and runs is a stop to plan.
+	switch {
+	case r.declaredStopped() && current.Status == "Running":
+		changes = append(changes, "state: Running -> Stopped (stop)")
+	case !r.declaredStopped() && current.Status == "Stopped":
 		changes = append(changes, "state: Stopped -> Running (start)")
 	}
 

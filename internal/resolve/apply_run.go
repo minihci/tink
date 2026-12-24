@@ -230,7 +230,11 @@ func applyOne(server incus.InstanceServer, r Resource, opts PlanOptions, note fu
 			note("%s/%s: ran %v", r.Kind, r.Name, r.Command)
 			return outChanged, nil
 		}
-		note("%s/%s: created", r.Kind, r.Name)
+		if r.declaredStopped() {
+			note("%s/%s: created and not started (state: stopped)", r.Kind, r.Name)
+		} else {
+			note("%s/%s: created", r.Kind, r.Name)
+		}
 		fileNotes()
 		for _, line := range first.lines(r.Name) {
 			note("%s", line)
@@ -259,7 +263,7 @@ func applyOne(server incus.InstanceServer, r Resource, opts PlanOptions, note fu
 			return outConverged, err
 		}
 		defer unlockRebuild()
-		ops := incusRebuildOps{server: scopedServer(server, r), env: opts.env, opTimeout: opts.opTimeout, stack: opts.stack}
+		ops := incusRebuildOps{server: scopedServer(server, r), env: opts.env, opTimeout: opts.opTimeout, stack: opts.stack, project: r.Project}
 		if err := runRebuild(ctx, ops, r, time.Now, note); err != nil {
 			return outConverged, err
 		}

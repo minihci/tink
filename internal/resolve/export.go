@@ -231,6 +231,9 @@ func exportInstance(server, scoped incus.InstanceServer, env *imageEnv, inst *ap
 		d.res.VM = true
 	}
 	d.res.Ephemeral = inst.Ephemeral
+	if inst.Status == "Stopped" { // a stack declares its instances running unless it says otherwise, so a stopped one is exported as declared stopped
+		d.res.State = StateStopped
+	}
 	for name, dev := range inst.Devices {
 		d.res.Devices[name] = copyMap(dev)
 	}
@@ -440,6 +443,9 @@ func renderDocs(docs []exportDoc) string {
 			}
 			if r.Ephemeral {
 				b.WriteString("ephemeral: true\n")
+			}
+			if r.declaredStopped() {
+				b.WriteString("state: stopped\n")
 			}
 			b.WriteString("profiles:\n")
 			for _, p := range r.Profiles {

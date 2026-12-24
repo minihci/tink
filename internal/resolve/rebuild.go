@@ -13,6 +13,7 @@ import (
 	"github.com/minihci/tink/internal/finding"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/instance"
+	"github.com/minihci/tink/internal/working"
 )
 
 // update: rebuild -- converge an image change by rebuilding the
@@ -156,6 +157,9 @@ type rebuildOps interface {
 	Snapshot(name, snapshot string) ([]string, error)
 	Rebuild(name, fingerprint string) error
 	ApplyConfig(r Resource) error
+	// Mark tells the daemon that tink is working on the instance (internal/working), and Unmark that it is done.
+	Mark(name string) error
+	Unmark(name string) error
 }
 
 // runRebuild: pull -> stop -> [snapshot volumes] -> rebuild -> config -> start.
@@ -166,6 +170,11 @@ type rebuildOps interface {
 // A step that is abandoned at its deadline (incusapi.TimeoutError) is not a failed step: it may still be running on the server. So none of the
 // recoveries below is done for it (restarting the instance under a snapshot or a rebuild that has not finished is the opposite of recovering), and the
 // error says the outcome is unknown, what state the instance may be in, and that `tink plan` shows what the server reached.
+//
+// The daemon starts a stopped instance that is declared running once that has lasted two minutes, and a rebuild can take longer. So the instance is
+// marked (internal/working) before it is stopped, and the mark is cleared when the instance is back in a state the daemon may act on: rebuilt and
+// started, or put back as it was. Where the rebuild leaves it stopped on purpose, or does not know what state it is in, the mark stays and ends by
+// itself, an hour after it was written.
 //
 // ctx (Ctrl-C) is honoured only until the instance is stopped: before that nothing has been changed, so the pull (the long step) is
 // abandoned and the rebuild stops with "nothing was changed". From the stop on, ctx is not consulted again. A rebuild stopped between its stop and
@@ -203,18 +212,31 @@ func runRebuild(ctx context.Context, ops rebuildOps, r Resource, now func() time
 		return err
 	}
 
+	if err := ops.Mark(r.Name); err != nil {
+		return fmt.Errorf("marking %s as being worked on, so that the daemon leaves it alone: %w (nothing was changed)", r.Name, err)
+	}
+	// unmark clears the mark once the instance is back in a state the daemon may act on. A mark that cannot be cleared does no harm but delay: it is said.
+	unmark := func() {
+		if err := ops.Unmark(r.Name); err != nil {
+			note("%s/%s: could not clear the mark that says tink is working on it (%v): the daemon leaves it alone for up to %s", r.Kind, r.Name, err, working.For)
+		}
+	}
 	if was {
 		if err := ops.Stop(r.Name); err != nil {
 			if abandoned(err) {
 				return fmt.Errorf("stopping %s: %w; %s may be stopped, stopping, or still running, and the rebuild went no further", r.Name, err, r.Name)
 			}
+			unmark()
 			return fmt.Errorf("stopping %s: %w (nothing was changed)", r.Name, err)
 		}
 	}
 	restore := func() error {
 		if was {
-			return ops.Start(r.Name)
+			if err := ops.Start(r.Name); err != nil {
+				return err
+			}
 		}
+		unmark()
 		return nil
 	}
 
@@ -259,6 +281,7 @@ func runRebuild(ctx context.Context, ops rebuildOps, r Resource, now func() time
 	} else {
 		note("%s/%s: rebuilt onto %.12s (left stopped, as it was)", r.Kind, r.Name, fp)
 	}
+	unmark()
 	return nil
 }
 
@@ -277,6 +300,8 @@ type incusRebuildOps struct {
 	opTimeout time.Duration
 	// stack is the stack's name, for the applied record the rebuild's config write carries (applied.go).
 	stack string
+	// project is the instance's project, for the mark: it is a raw request, which the scoped connection does not add the project to.
+	project string
 }
 
 func (o incusRebuildOps) limit(slow bool) time.Duration { return opLimit(o.opTimeout, slow) }
@@ -417,6 +442,19 @@ func (o incusRebuildOps) Rebuild(name, fingerprint string) error {
 			return err
 		}
 		return op.Wait()
+	})
+}
+
+// Mark and Unmark write and clear the mark with a merge of the one key: nothing else on the instance is read or written, and its state is not touched.
+func (o incusRebuildOps) Mark(name string) error {
+	return incusapi.BoundedDo(o.limit(false), "marking "+name, func() error {
+		return incusapi.PatchInstanceConfig(o.server, o.project, name, working.Mark(nil, time.Now()))
+	})
+}
+
+func (o incusRebuildOps) Unmark(name string) error {
+	return incusapi.BoundedDo(o.limit(false), "clearing the mark on "+name, func() error {
+		return incusapi.PatchInstanceConfig(o.server, o.project, name, working.Clear())
 	})
 }
 

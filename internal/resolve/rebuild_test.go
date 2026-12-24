@@ -3,9 +3,12 @@ package resolve
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/minihci/tink/internal/incusapi"
 )
 
 type fakeOps struct {
@@ -15,10 +18,23 @@ type fakeOps struct {
 	calls   []string
 	// hook, when set, runs as each call is recorded (a test ends its context from here).
 	hook func(call string)
+	// all is calls with the marks among them ("mark", "unmark"): the mark is not a step of the rebuild, so the sequences above do not list it.
+	all []string
+}
+
+func (f *fakeOps) Mark(string) error {
+	f.all = append(f.all, "mark")
+	return f.fail["mark"]
+}
+
+func (f *fakeOps) Unmark(string) error {
+	f.all = append(f.all, "unmark")
+	return f.fail["unmark"]
 }
 
 func (f *fakeOps) rec(name string) error {
 	f.calls = append(f.calls, name)
+	f.all = append(f.all, name)
 	if f.hook != nil {
 		f.hook(name)
 	}
@@ -180,4 +196,58 @@ func TestRunRebuildInterrupted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A rebuild keeps the instance stopped for as long as it takes, and the daemon starts a stopped instance that is declared running after two minutes. So
+// the rebuild marks the instance before it stops it (internal/working), and clears the mark only when the instance is back in a state the daemon may
+// act on: rebuilt and started, or put back as it was. Where the rebuild leaves the instance stopped on purpose, or does not know what state it is in,
+// the mark stays and ends by itself.
+func TestARebuildMarksTheInstanceBeforeItStopsItAndClearsTheMarkWhenItIsBack(t *testing.T) {
+	boom := errors.New("boom")
+	unknown := &incusapi.TimeoutError{What: "x", After: time.Second}
+	tests := []struct {
+		name string
+		ops  fakeOps
+		snap bool
+		want string
+	}{
+		{"a rebuild that works", fakeOps{running: true}, false, "running > snapshots > pull > mark > stop > rebuild > config > start > unmark"},
+		{"a stopped instance is marked too: the daemon would start it", fakeOps{running: false}, false, "running > snapshots > pull > mark > rebuild > config > unmark"},
+		{"the pull fails: nothing was stopped, nothing is marked", fakeOps{running: true, fail: map[string]error{"pull": boom}}, false, "running > snapshots > pull"},
+		{"the mark cannot be written: nothing is stopped", fakeOps{running: true, fail: map[string]error{"mark": boom}}, false, "running > snapshots > pull > mark"},
+		{"the stop fails: nothing was changed, the mark goes", fakeOps{running: true, fail: map[string]error{"stop": boom}}, false, "running > snapshots > pull > mark > stop > unmark"},
+		{"the snapshot fails and the instance is started again: the mark goes", fakeOps{running: true, fail: map[string]error{"snapshot-volumes": boom}}, true, "running > snapshots > pull > mark > stop > snapshot-volumes > start > unmark"},
+		{"the rebuild fails and the instance is started again: the mark goes", fakeOps{running: true, fail: map[string]error{"rebuild": boom}}, false, "running > snapshots > pull > mark > stop > rebuild > start > unmark"},
+		{"the rebuild fails and the instance does not start: the mark stays", fakeOps{running: true, fail: map[string]error{"rebuild": boom, "start": boom}}, false, "running > snapshots > pull > mark > stop > rebuild > start"},
+		{"the config fails and the instance is left stopped: the mark stays", fakeOps{running: true, fail: map[string]error{"config": boom}}, false, "running > snapshots > pull > mark > stop > rebuild > config"},
+		{"the rebuild is abandoned at its deadline: the mark stays", fakeOps{running: true, fail: map[string]error{"rebuild": unknown}}, false, "running > snapshots > pull > mark > stop > rebuild"},
+		{"the last start fails: the mark stays", fakeOps{running: true, fail: map[string]error{"start": boom}}, false, "running > snapshots > pull > mark > stop > rebuild > config > start"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ops := tc.ops
+			_ = runRebuild(context.Background(), &ops, rebuildResource(tc.snap), fixedNow, func(string, ...any) {})
+			if got := strings.Join(ops.all, " > "); got != tc.want {
+				t.Errorf("calls:\n got  %s\n want %s", got, tc.want)
+			}
+		})
+	}
+	t.Run("a mark that cannot be written stops the rebuild before anything changed", func(t *testing.T) {
+		ops := fakeOps{running: true, fail: map[string]error{"mark": boom}}
+		err := runRebuild(context.Background(), &ops, rebuildResource(false), fixedNow, func(string, ...any) {})
+		if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("a mark that cannot be cleared is said, and the rebuild is still done", func(t *testing.T) {
+		ops := fakeOps{running: true, fail: map[string]error{"unmark": boom}}
+		var notes []string
+		err := runRebuild(context.Background(), &ops, rebuildResource(false), fixedNow, func(f string, a ...any) { notes = append(notes, fmt.Sprintf(f, a...)) })
+		if err != nil {
+			t.Fatalf("the rebuild worked: %v", err)
+		}
+		if !hasLine(notes, "the daemon leaves", "for up to") {
+			t.Errorf("want a note that the daemon stays away until the mark ends, got %v", notes)
+		}
+	})
 }

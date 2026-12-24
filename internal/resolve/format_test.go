@@ -15,9 +15,9 @@ import (
 // table (retired.go) and a fix-up page under docs/removals/. depends_on is the one key with an underscore, because Compose spells it that way.
 var formatKeys = []string{
 	"address", "alias", "architecture", "authz", "backup", "check", "command", "config", "content", "defaults", "depends_on", "description",
-	"devices", "disruptive", "egress", "engine", "ephemeral", "expect", "fingerprint", "from", "image", "ingress", "instance", "kind", "location",
+	"devices", "disruptive", "egress", "engine", "ephemeral", "expect", "fingerprint", "from", "heal", "image", "ingress", "instance", "kind", "location",
 	"name", "network", "ownership", "path", "pool", "profiles", "project", "properties", "remote", "remotes", "restart", "seed", "snapshot",
-	"source", "timeout", "timezone", "triggers", "update", "vm", "wait",
+	"source", "state", "timeout", "timezone", "triggers", "update", "vm", "wait",
 }
 
 // nestedKeys are the keys of the blocks under a top-level key, by the path that leads to them.
@@ -28,6 +28,7 @@ var nestedKeys = map[string][]string{
 	"backup.verify":                  {"check", "every"},
 	"backup.verify.check":            {"command", "image", "mount"},
 	"expect":                         {"command", "equals"},
+	"heal":                           {"none"},
 	"defaults":                       {"instance", "storage-volume"},
 	"defaults.instance":              {"config", "devices"},
 	"defaults.storage-volume":        {"backup"},

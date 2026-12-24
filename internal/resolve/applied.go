@@ -60,7 +60,7 @@ const (
 
 // appliedInput is what the record of r is made from, and whether r is a kind that has one.
 func appliedInput(r Resource) (applied.Input, bool) {
-	in := applied.Input{Withhold: func(k string) bool { return r.SecretKeys[k] || secrets.SensitiveKey(k) }}
+	in := applied.Input{Withhold: func(k string) bool { return r.SecretKeys[k] || secrets.SensitiveKey(k) }, RunState: r.runState(), HealNone: r.HealNone}
 	switch r.Kind {
 	case KindInstance:
 		in.Config, in.Devices, in.Profiles = r.Config, r.Devices, r.Profiles

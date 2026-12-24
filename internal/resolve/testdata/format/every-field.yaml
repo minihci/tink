@@ -124,6 +124,13 @@ vm: true
 ephemeral: true
 update: ignore
 ---
+kind: instance
+name: parked
+image: images:debian/13
+state: stopped
+heal:
+  none: tuned by hand while it is being set up
+---
 kind: file
 name: app-conf
 instance: app

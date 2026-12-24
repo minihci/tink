@@ -153,7 +153,12 @@ func planKind(server incus.InstanceServer, r Resource, opts PlanOptions) (Planne
 	if err != nil {
 		return p, err
 	}
-	return p.withOwnership(opts.stack), nil
+	p = p.withOwnership(opts.stack)
+	if r.HealNone != "" {
+		// the reason is a person's text, shown here and kept in the applied record; it never reaches the daemon's status document
+		p.Findings = append(p.Findings, finding.Notef(reasonHealNone, "", "the daemon reports drift on this and does not correct it (heal: none: %s)", r.HealNone))
+	}
+	return p, nil
 }
 
 func planKindBody(server incus.InstanceServer, r Resource, opts PlanOptions) (PlannedResource, error) {
