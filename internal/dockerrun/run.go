@@ -122,8 +122,11 @@ func Run(opts Options) (*Result, error) {
 	for _, n := range spec.Notes {
 		note("note: %s", n)
 	}
-	for _, r := range renamed {
-		note("note: the volume is named %s, not %s: %s is the instance's name, and the names in a stack file are unique across kinds, so the file this run writes could not hold both (--no-file keeps the name as given and writes no file)", r.To, r.From, r.From)
+	// Said once the name is known to be usable: at once in a dry run, and after the server was asked in a real one (a refusal is the only word then).
+	sayRenamed := func() {
+		for _, r := range renamed {
+			note("note: the volume is named %s, not %s: %s is the instance's name, and the names in a stack file are unique across kinds, so the file this run writes could not hold both (--no-file keeps the name as given and writes no file)", r.To, r.From, r.From)
+		}
 	}
 	if incusapi.IsRemote() {
 		var paths []string
@@ -156,6 +159,7 @@ func Run(opts Options) (*Result, error) {
 		if spec.VM {
 			kind = "virtual machine"
 		}
+		sayRenamed()
 		for _, r := range renamed {
 			note("would refuse the run if a volume %s/%s or %s/%s exists already", r.Pool, r.From, r.Pool, r.To)
 		}
@@ -204,6 +208,7 @@ func Run(opts Options) (*Result, error) {
 	if err := checkRenamedVolumes(scoped, renamed); err != nil {
 		return result, err
 	}
+	sayRenamed()
 	q, err := instance.Qualify(scoped, spec.Image)
 	if err != nil {
 		return result, err
