@@ -2,6 +2,8 @@
 
 **For an agent (or a person) who has a server or stack files that used any of them.** tink no longer gives an app a name, a proxy route or a sign-on rule, and no longer works anything out from "publishes". This page says what was removed, how to recognise stack files and a server that used it, what happens to what is already on the server, and how to write the same thing out by hand. There is no migration code, on purpose: do the steps below, check each one, and do not write code to carry the old shape forward.
 
+**Status: run once on a disposable server (lab L-2026-12-24, Incus 7.8).** The server was built with the `before-mvp` build: a proxy, a DNS helper and a sign-on helper in one stack with three derived files, six app stacks with `network: own` and seven publishes between them, and a helper started with `--reconcile-derived`. Every step below was then done with the build that has the removal. The first plan of each rewritten stack showed the stamp removals and nothing else, the apply restarted no instance (the process id of all thirteen was the same before and after), the second plan showed no changes, and the 32 checks of the old fixture (each name answers, a visitor with no session is sent to sign-on, a signed-in one gets the app, an app is not reachable except through the proxy) passed afterwards as before. What the run corrected is in the text.
+
 Read the whole page before changing anything. Ask the owner before acting on a server that is in use. The last commit that has all of this is tagged `before-mvp`; its `docs/join.md`, `docs/network.md` and `docs/helper.md` describe the removed behaviour in full.
 
 ## What was removed
@@ -24,7 +26,7 @@ Read the whole page before changing anything. Ask the owner before acting on a s
 **What does stop is tink reading the old stack files.** A file with any removed kind or field is a load error that names the line and this page, so nothing is planned or applied from it until it is rewritten:
 
 ```
-resource "blog" (line 4): network: is no longer read: `network: own` went with app publishing: declare the bridge as a kind: network, its rules as a kind: network-acl, and give each instance a NIC on it (see docs/removals/publishing.md)
+resource "blog" (line 4): network: own is no longer read: `network: own` went with app publishing: declare the bridge as a kind: network, its rules as a kind: network-acl, and give each instance a NIC on it (see docs/removals/publishing.md)
 ```
 
 ## Find what is affected
@@ -96,7 +98,7 @@ tink made, and stamped as the stack's:
 - an ACL called after the bridge with `-in`, attached to it;
 - a NIC `eth0` on that bridge for each instance that named no network, with a static `ipv4.address` for each instance that had an offer.
 
-They all still exist. Write them into the stack as they are, reading the values from the server:
+They all still exist. Write them into the stack as they are, reading the values from the server. Copy the `description:` of the bridge and of the ACL too, and each rule with every field it has (its `description:` included): a field left out is a change in the plan.
 
 ```sh
 incus network show tink-blog           # config: for the kind: network
@@ -111,19 +113,20 @@ project: herd-blog              # network:, egress: and site: removed
 ---
 kind: network-acl
 name: tink-blog-in
+description: only the ingress helper may reach the blog stack's apps
 ingress:                        # the rules as `incus network acl show` prints them
-  - {action: allow, state: enabled, source: 198.51.100.3/32, destination: 198.51.100.130/32, protocol: tcp, destination_port: "80"}
+  - {action: allow, state: enabled, source: 198.51.100.3/32, protocol: tcp, destination_port: "80", description: ingress helper publishes blog}
 egress: []
 ---
 kind: network
 name: tink-blog
-config:                         # every key `incus network show` prints that does not start user.tink. or volatile.
+description: the blog stack's bridge
+config:                         # every key `incus network show` prints that does not start user.tink. or volatile., and no other
   ipv4.address: 198.51.100.129/27
   ipv4.dhcp.ranges: 198.51.100.138-198.51.100.158
   ipv4.nat: "true"
   ipv6.address: none
   security.acls: tink-blog-in
-  security.acls.default.ingress.action: reject
   security.acls.default.egress.action: reject      # what `egress: none` wrote; `egress: open` wrote allow
 ---
 kind: instance
@@ -139,10 +142,10 @@ Keep the names. A bridge or an ACL under a new name is a new object, and the old
 
 ### A file with `derive:`
 
-The file in the instance holds what tink last wrote between the `# BEGIN tink derive` and `# END tink derive` lines (the mesh view is the whole file), and the rest is what the stack's `content:` said. Read it from the server and make it the file's content:
+The file in the instance holds what tink last wrote between the `# BEGIN tink derive` and `# END tink derive` lines (the mesh view is the whole file), and the rest is what the stack's `content:` said. Read it from the server and make it the file's content (where the document says `source_path:`, pull it over the file that names):
 
 ```sh
-incus file pull PROJECT_INSTANCE/etc/caddy/apps.caddy - --project PROJECT    # the path is the file document's path:
+incus file pull INSTANCE/etc/caddy/apps.caddy - --project PROJECT    # the path is the file document's path:
 ```
 
 ```yaml
@@ -182,14 +185,17 @@ Then check that what the stack serves still answers the way it did before (the a
 
 ## A helper started with the reconcile flags
 
-`tink daemon run` no longer has `--reconcile-dns`, `--reconcile-derived`, `--reconcile-site` or `--reconcile-resync`. A helper whose entrypoint names one keeps running the build it has; after an upgrade to a build without them the daemon exits at once with `unknown flag`, and nothing runs the copies. Before upgrading such a helper, remove the flags from its entrypoint:
+`tink daemon run` no longer has `--reconcile-dns`, `--reconcile-derived`, `--reconcile-site` or `--reconcile-resync`. A helper whose entrypoint names one keeps running the build it has; after an upgrade to a build without them the daemon exits at once with `unknown flag`, the instance stops, and nothing runs the copies. Before upgrading such a helper, remove the flags from its entrypoint:
 
 ```sh
 incus config get HELPER oci.entrypoint --project HELPER_PROJECT
 incus config set HELPER oci.entrypoint="tink daemon run --jobs /var/lib/tink/jobs" --project HELPER_PROJECT    # what it was, without the flags
 incus restart HELPER --project HELPER_PROJECT
-tink helper status            # the helper answers, and its states list no dns or derived-file entries
+tink helper upgrade           # to this build (--binary FILE for a build of your own, which must be static: CGO_ENABLED=0)
+tink helper status            # healthy, and its states list no dns or derived entries
 ```
+
+If the helper was upgraded first, it is stopped: `tink helper upgrade` said the helper had not published a status document, and `incus console HELPER --project HELPER_PROJECT --show-log` ends with `unknown flag: --reconcile-derived`. Set the entrypoint as above, then run `tink helper upgrade` again rather than starting the instance by hand: the upgrade that did not finish left the helper draining (it would start, and take no work), and a second upgrade clears that.
 
 A daemon certificate that was narrowed with `tink daemon authz apply --reconcile-dns` or `--reconcile-derived` holds rights it no longer needs (reading instances, writing files on the helpers, restarting them). Apply the rules again without the flags, or with `authz: narrow` on the stack's `kind: helper`, and `plan` shows the rules that go.
 
