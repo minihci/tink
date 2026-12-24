@@ -235,6 +235,9 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 		pre = rebuildPreflight(server, current, r, env)
 	}
 	p := observed(decideInstance(r, changes, chk, pre, missingProfileBlockers(current, r)...), current.Config)
+	if !r.declaredStopped() && current.Status == "Stopped" {
+		p.Findings = append(p.Findings, stoppedNote(server, r.Name, current.Config)...)
+	}
 	if opts.extras {
 		ex := instanceExtras(server, env, current, r, opts.Offline)
 		st, _ := staleFor(r, opts.stack, applied.State{Config: current.Config, Devices: current.Devices})

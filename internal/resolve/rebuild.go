@@ -433,7 +433,7 @@ func (o incusRebuildOps) Stop(name string) error {
 }
 
 func (o incusRebuildOps) Start(name string) error {
-	return instance.EnsureRunningWithin(o.server, name, o.limit(false))
+	return startInstance(o.server, name, false, o.limit(false))
 }
 
 // Snapshot snapshots every custom volume attached to the instance.

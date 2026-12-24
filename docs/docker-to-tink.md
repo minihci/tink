@@ -86,6 +86,24 @@ Error: grafana stopped straight after it started: the process exited
 
 When the start itself fails (an instance with a published port reports Incus's `Error occurred when starting proxy device`, because the proxy is started after the process and the process is already gone), the same lines are printed before the error. Two limits: the check is one look, so an instance with a restart policy that crashes in a loop may be running when it is asked, and an ephemeral instance (`--rm`) is deleted when it stops, with its console log. The values of `-e` variables whose names look like secrets (`PASSWORD`, `TOKEN`, ...) are redacted from the lines. This is not `docker logs`: tink prints the tail once, on a failure, and does not follow the log (`internal/dockerrun/DESIGN.md`). Checked live on a local Incus 7.5.1 server (2026-10-24) with Grafana on a root-owned existing volume: with a published port the cause was printed before Incus's error, without one it was printed after `started` and the exit status was 1, and a healthy instance printed nothing extra and exited 0.
 
+`tink plan apply` makes the same check for every instance it starts (a created one, a stopped one that is declared running, `restart: true`, the restart after a file, the start after a rebuild). The instance fails with the same lines, the summary counts it as failed, the exit status is 1, and nothing in a later level is applied. `tink plan` then shows the start it would make and, as a note, the last lines of the console log:
+
+```
+$ tink plan apply stack.yaml
+instance/lives: created
+summary: 0 converged, 1 changed, 0 blocked, 1 failed
+instance/dies: dies stopped straight after it started (status Stopped); the last lines of its console log:
+  cannot open /data/db, permission denied
+
+$ tink plan stack.yaml
+  instance/dies: would update
+      state: Stopped -> Running (start)
+      note: it is stopped; the last lines of its console log:
+          cannot open /data/db, permission denied
+```
+
+An instance that is meant to run once and end has no way to say so, and fails this check; one declared `state: stopped` is never started and never asked. Run live on Incus 7.8 (L-2026-12-24).
+
 ## When there is no flag: the escape hatch
 
 `--incus-config KEY=VALUE` and `--incus-device 'NAME type=TYPE key=value ...'` take Incus's own vocabulary, for anything the flags above do not cover. They add to what the flags decide and refuse to

@@ -1,6 +1,8 @@
 package resolve
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -47,6 +49,11 @@ func (s *stateFake) UpdateInstanceState(_ string, put api.InstanceStatePut, _ st
 		s.inst.Status = "Running"
 	}
 	return waitOp{}, nil
+}
+
+// It has no console log, as an instance that never started has none.
+func (s *stateFake) GetInstanceConsoleLog(string, *incus.InstanceConsoleLogArgs) (io.ReadCloser, error) {
+	return nil, api.StatusErrorf(http.StatusNotFound, "not found")
 }
 
 func appRes(profiles ...string) Resource {

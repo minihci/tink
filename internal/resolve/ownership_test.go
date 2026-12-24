@@ -186,7 +186,22 @@ func (f *ownFake) UpdateInstanceState(n string, put api.InstanceStatePut, _ stri
 	if f.stateErr != nil {
 		return nil, f.stateErr
 	}
+	// a start is checked a moment later (started.go), so the fake's instance is running after one, as a real one is
+	if inst, ok := f.instances[n]; ok {
+		switch put.Action {
+		case "start", "restart":
+			inst.Status = "Running"
+		case "stop":
+			inst.Status = "Stopped"
+		}
+		f.instances[n] = inst
+	}
 	return waitOp{}, nil
+}
+
+// No instance of this fake has a console log.
+func (f *ownFake) GetInstanceConsoleLog(string, *incus.InstanceConsoleLogArgs) (io.ReadCloser, error) {
+	return nil, api.StatusErrorf(http.StatusNotFound, "not found")
 }
 
 func (f *ownFake) RawQuery(method, path string, data any, _ string) (*api.Response, string, error) {

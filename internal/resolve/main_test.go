@@ -16,6 +16,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("INCUS_CONF", dir)
+	settleAfterStart = 0 // a start is checked at once: the wait is for a real process
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

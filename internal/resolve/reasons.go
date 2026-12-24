@@ -18,6 +18,7 @@ const (
 	reasonImageDriftBlocks     = "image drift with update: report"
 	reasonWithheldChanges      = "changes withheld until the instance matches the YAML"
 	reasonProfilesMissing      = "profiles are not on the instance"
+	reasonStoppedConsole       = "an instance to start is stopped"
 	reasonSecretUnresolved     = "a secret could not be resolved"
 	reasonSecretUnexpanded     = "a secret reference was never expanded"
 	reasonHelperCannotRead     = "the helper cannot read the copy policy"

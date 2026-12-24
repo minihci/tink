@@ -55,8 +55,8 @@ translation, at instance-creation time only.
   (`lxc/incus#2527`). No wrapper can paper over a capability Incus itself
   doesn't expose yet. What `tink run` does print is the tail of the console
   log once, when the instance stopped straight after its start or failed to
-  start (`earlyexit.go`, #176): the one moment a person has no other way to
-  learn why.
+  start (`internal/instance/earlyexit.go`, #176): the one moment a person has
+  no other way to learn why. A stack's apply does the same (#247).
 
 ## Flag mapping
 

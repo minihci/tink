@@ -240,7 +240,7 @@ func createInstance(server incus.InstanceServer, r Resource, env volumeEnv) erro
 			if r.declaredStopped() {
 				return nil // created, configured, its files placed, and left for whoever starts it
 			}
-			return instance.EnsureRunningWithin(s, spec.Name, env.limit(false))
+			return startInstance(s, spec.Name, spec.Ephemeral, env.limit(false))
 		},
 	}, pl.files())
 	if out := pr.outcome(names); env.report != nil && (len(out.Placed) > 0 || len(out.Skipped) > 0) {
@@ -280,7 +280,7 @@ func updateInstance(server incus.InstanceServer, r Resource, limit time.Duration
 		return err
 	}
 	if r.Restart {
-		return instance.EnsureRunningWithin(server, r.Name, limit)
+		return startInstance(server, r.Name, r.Ephemeral, limit)
 	}
 	// A stopped instance is planned a start, and a running one that is declared stopped a stop (planInstance); EnsureRunning starts what is not running.
 	inst, err := incusapi.Bounded(limit, "checking "+r.Name+"'s state", func() (*api.Instance, error) {
@@ -299,7 +299,7 @@ func updateInstance(server incus.InstanceServer, r Resource, limit time.Duration
 	if inst.Status != "Stopped" {
 		return nil
 	}
-	return instance.EnsureRunningWithin(server, r.Name, limit)
+	return startInstance(server, r.Name, r.Ephemeral, limit)
 }
 
 // stopInstance stops an instance that is declared stopped, the way `incus stop` does: a clean shutdown, with a minute for it.
@@ -421,7 +421,7 @@ func pushFile(server incus.InstanceServer, r Resource, limit time.Duration) erro
 	if !r.Restart {
 		return nil
 	}
-	return instance.EnsureRunningWithin(scopedServer(server, r), r.Instance, limit)
+	return startInstance(scopedServer(server, r), r.Instance, false, limit)
 }
 
 // placeFile writes r.Content to r.Path inside r.Instance and does nothing more: no restart. It is what pushFile does first (through placeFileAt), and
