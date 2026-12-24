@@ -146,13 +146,15 @@ type archServer struct {
 	archs  []string
 	kernel string
 	err    error
+	// version is the server's version ("7.8"); empty is a server that does not say
+	version string
 }
 
 func (s archServer) GetServer() (*api.Server, string, error) {
 	if s.err != nil {
 		return nil, "", s.err
 	}
-	return &api.Server{Environment: api.ServerEnvironment{Architectures: s.archs, KernelArchitecture: s.kernel}}, "", nil
+	return &api.Server{Environment: api.ServerEnvironment{Architectures: s.archs, KernelArchitecture: s.kernel, ServerVersion: s.version}}, "", nil
 }
 
 func TestTheServersPlatformIsItsFirstArchitecture(t *testing.T) {

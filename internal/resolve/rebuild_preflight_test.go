@@ -89,3 +89,34 @@ func TestRebuildPreflightReadsTheNewImageFromTheRegistry(t *testing.T) {
 		t.Errorf("offline cannot read the image, so a rebuild is blocked: %+v", p)
 	}
 }
+
+// From Incus 7.6 a rebuild leaves nothing of the old image in the instance's config: the image's environment is read from the image when the instance
+// starts and is no longer copied into the config, and the oci.* keys that still hold the old image's values are set again from the new one (read in the
+// Incus source of 7.6.0, 7.7.0 and 7.8.0, cmd/incusd/instance.go; seen live on 7.8, L-2026-12-24). So the check that blocks a rebuild whose image
+// changes them is for the servers before that, and for one that does not say its version.
+func TestTheRuntimeConfigCheckIsForServersWhoseRebuildLeavesTheOldImagesConfig(t *testing.T) {
+	host := newRegistry(t, nil)
+	pushWithConfig(t, host, "team/app:3", v1.Config{Entrypoint: []string{"/run", "--new"}, WorkingDir: "/srv", Env: []string{"A=2", "PATH=/bin"}})
+	// an instance as Incus 7.6 and later make it: the entry point of the old image, and none of its environment
+	current := &api.Instance{
+		Type:        "container",
+		InstancePut: api.InstancePut{Config: map[string]string{"image.type": "oci", "oci.entrypoint": "/run", "oci.cwd": "/", "oci.uid": "0", "oci.gid": "0"}},
+		ExpandedDevices: map[string]map[string]string{
+			"root": {"type": "disk", "pool": "default", "path": "/"},
+			"data": {"type": "disk", "pool": "default", "source": "vol", "path": "/data"},
+		},
+	}
+	r := Resource{Kind: KindInstance, Name: "app", Image: "reg:team/app:3"}
+	for version, blocked := range map[string]bool{
+		"7.8": false, "7.6": false, "7.6.0": false, "7.10": false, "8.0": false, "7.8.1-rc1": false,
+		"7.5.1": true, "7.5": true, "7.4": true, "6.0.4": true,
+		"": true, "next": true, "7": true, // a version that cannot be read is a server of the older kind: a block says what to do, a stale key says nothing
+	} {
+		server := rebuildServer{archServer{archs: []string{"x86_64"}, version: version}, 100 << 30}
+		p := rebuildPreflight(server, current, r, envFor(host))
+		got := len(p.errors()) == 1 && strings.Contains(p.errors()[0].Detail, "the new image changes runtime config")
+		if got != blocked || (!blocked && len(p.errors()) != 0) {
+			t.Errorf("Incus %q: blocked = %v, want %v: %+v", version, got, blocked, p.errors())
+		}
+	}
+}

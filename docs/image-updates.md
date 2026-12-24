@@ -131,20 +131,27 @@ its data. The image must be digest-pinned, and the instance must not set any
 before anything is pulled, stopped or deleted:
 
 1. **Preflight.** The instance is a container built from an OCI image; it has
-   no instance snapshots; the new image's runtime config does not change in a
-   way a rebuild would leave stale (see next section); the pool has room
+   no instance snapshots; on a server older than Incus 7.6, the new image's
+   runtime config does not change in a way a rebuild would leave stale (see
+   next section); the pool has room
    (a heuristic of three times the compressed image plus 256 MiB). Any failure
    here is a block, and `plan` shows it.
 2. **Pre-pull.** The pinned image is copied into the local image store while
    the instance is still running, so downtime does not include the download.
-3. **Stop** the instance, if it was running.
+3. **Mark and stop.** The instance is marked as being worked on
+   (`user.tink.outcome.working`, [drift.md](drift.md#while-tink-itself-is-working-on-an-instance)),
+   so that the daemon, which starts a stopped instance that is declared running
+   after two minutes, leaves this one alone. Then it is stopped, if it was running.
 4. **Snapshot volumes**, if `snapshot: true`: every custom volume
    attached to the instance is snapshotted as `tink-pre-rebuild-<UTC time>`.
    This is after the stop, so the copy is consistent.
 5. **Rebuild** from the local image.
 6. **Apply config and devices** from the YAML, so new config is always paired
    with the new image.
-7. **Start**, only if it was running before.
+7. **Start**, only if it was running before, and remove the mark. A rebuild
+   that fails and puts the instance back as it was removes the mark too; one
+   that leaves the instance stopped, or in a state nobody is sure of, leaves the
+   mark, which ends by itself an hour after it was written.
 
 Rebuilds run one at a time across a whole apply, so two instances are never
 down for a rebuild at once. A rebuild does not restart or touch other
@@ -158,6 +165,14 @@ stop and the start would leave the instance down on a root filesystem that is
 deleted and not yet recreated, so the rebuild runs to its end (a second Ctrl-C
 still kills the process). Re-run `plan apply` after either: the drift is still
 there until a rebuild succeeds.
+
+Run live (Incus 7.8, L-2026-12-24, the lab server, a digest-pinned nginx moved
+to a newer digest and back, with the helper correcting drift under a narrowed
+certificate): the rebuild ran to its end in about four seconds from the mark to
+the start, the mark was written before the stop and removed after the start, and
+the next plan said `no changes`. With tink frozen for 200 seconds in the middle,
+the instance stopped and marked, the daemon reported it as skipped ("tink is
+working on it") and did not start it.
 
 Run live (Incus 7.5.1, tink 22db2a2, 2026-10-20, a disposable host, a digest-pinned
 OCI instance moved to a newer digest): Ctrl-C during the pull printed `nothing was
@@ -190,14 +205,22 @@ end to end, including Home Assistant's own start.
 
 ### The runtime-config check
 
-When Incus creates an instance from an OCI image it copies the image's
-entrypoint, working directory, user and environment into the instance's config
-(`oci.entrypoint`, `oci.cwd`, `oci.uid`, `oci.gid`, `environment.*`). `incus
-rebuild` does **not** refresh them. After a rebuild they would still describe the
-old image.
+**This check is for servers older than Incus 7.6.** Up to Incus 7.5, when Incus
+creates an instance from an OCI image it copies the image's entrypoint, working
+directory, user and environment into the instance's config (`oci.entrypoint`,
+`oci.cwd`, `oci.uid`, `oci.gid`, `environment.*`), and `incus rebuild` does
+**not** refresh them: after a rebuild they would still describe the old image
+(seen live on 7.5.1). From Incus 7.6 the environment is read from the image each
+time the instance starts and is not in the config at all, and a rebuild sets the
+`oci.*` keys again where they still hold the old image's values (read in the
+Incus source of 7.6.0, 7.7.0 and 7.8.0; seen live on 7.8, where an instance has
+no `environment.*` key of the image's and a rebuild went through with a changed
+`NGINX_VERSION`). There is nothing left to go stale, so tink asks the server for
+its version and does not make the check from 7.6 on. A server that does not say
+its version is treated as an older one.
 
-So before a rebuild, tink reads the new image's runtime config and compares it
-with the instance. For any difference in a key the YAML does not declare, the
+On an older server, before a rebuild, tink reads the new image's runtime config
+and compares it with the instance. For any difference in a key the YAML does not declare, the
 instance is **BLOCKED**:
 
 ```
@@ -315,7 +338,9 @@ Each of these was checked against the Incus source or a live daemon.
 - **`incus rebuild` needs a stopped instance and downloads inside the
   operation.** Without a pre-pull, downtime includes the whole download.
 - **It deletes before it creates** (`rebuildCommon`), hence the failure table.
-- **It does not refresh the `oci.*` and `environment.*` keys** copied at creation,
-  hence the runtime-config check.
+- **Up to Incus 7.5 it does not refresh the `oci.*` and `environment.*` keys**
+  copied at creation, hence the runtime-config check there. From 7.6 it does
+  (`instanceApplyOCIConfig` in the Incus source), and the environment is not
+  copied at all.
 - **Instance snapshots make it fail; custom-volume snapshots do not.**
 - **Files pushed to the root filesystem do not survive it.**

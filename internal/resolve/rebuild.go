@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,8 +24,9 @@ import (
 //   - incus rebuild needs a STOPPED instance, and downloads the image inside
 //     the operation, so an un-pulled image means downtime for the whole pull.
 //   - it deletes the root volume and then creates the new one: not atomic.
-//   - it does not refresh the oci.* / environment.* keys copied from the old
-//     image at creation (see runtimeConfigDiff).
+//   - up to Incus 7.5 it does not refresh the oci.* / environment.* keys copied
+//     from the old image at creation (see runtimeConfigDiff); from 7.6 nothing of
+//     the old image stays in the config (rebuildRefreshesImageConfig).
 //   - instance snapshots make it fail; custom-volume snapshots do not.
 
 const (
@@ -111,7 +113,9 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 		return p
 	}
 
-	if rt, err := env.runtimeConfig(server, remote, ref); err != nil {
+	if rebuildRefreshesImageConfig(server) {
+		// nothing of the old image stays in the config, so there is nothing to compare the new image with
+	} else if rt, err := env.runtimeConfig(server, remote, ref); err != nil {
 		block(reasonRebuildConfigUnread, "could not read the new image's runtime config: %v", err)
 	} else if diffs, keys := runtimeConfigDiff(current.Config, r.Config, rt); len(diffs) > 0 {
 		block(reasonRebuildConfigChanges, "the new image changes runtime config that a rebuild does not refresh; declare these keys under config: so they are written after the rebuild (%s) -- %s",
@@ -133,6 +137,33 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 		}
 	}
 	return p
+}
+
+// rebuildRefreshesImageConfig says this server's rebuild leaves nothing of the old image in the instance's config. Up to Incus 7.5 the image's
+// environment.* and oci.* values were copied into the config when the instance was created and a rebuild left them as they were (seen live on 7.5.1:
+// environment.VERSION stayed at the old image's). From 7.6 the environment is read from the image each time the instance starts and is not in the
+// config at all, and a rebuild sets the oci.* keys again when they still hold the old image's values (the Incus source of 7.6.0, 7.7.0 and 7.8.0,
+// cmd/incusd/instance.go, instanceApplyOCIConfig; no API extension marks it, so the version is what there is to ask). A server whose version cannot
+// be read is taken for the older kind: there a rebuild is blocked with a message that says what to declare, which is better than a stale key nobody is
+// told about.
+func rebuildRefreshesImageConfig(server incus.InstanceServer) bool {
+	srv, _, err := server.GetServer()
+	if err != nil {
+		return false
+	}
+	major, minor, ok := serverVersion(srv.Environment.ServerVersion)
+	return ok && (major > 7 || major == 7 && minor >= 6)
+}
+
+// serverVersion reads the first two numbers of an Incus version ("7.8", "7.5.1").
+func serverVersion(v string) (major, minor int, ok bool) {
+	parts := strings.SplitN(v, ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	return major, minor, err1 == nil && err2 == nil
 }
 
 // hasDataVolume reports whether any disk device is a custom storage volume

@@ -172,10 +172,12 @@ func remoteHost(remote cliconfig.Remote) string {
 // ---------------------------------------------------------------------------
 // Runtime config an OCI image bakes into an instance at creation.
 //
-// Incus copies oci.entrypoint/cwd/uid/gid and environment.* from the image
-// when it creates the instance (and only if absent). `incus rebuild` does not
-// refresh them, so after a rebuild they describe the OLD image. Verified live:
-// rebuilding mosquitto 2.1.1 -> 2.1.2 left environment.VERSION at 2.1.1.
+// Up to Incus 7.5, Incus copies oci.entrypoint/cwd/uid/gid and environment.* from
+// the image when it creates the instance (and only if absent), and `incus rebuild`
+// does not refresh them, so after a rebuild they describe the OLD image. Verified
+// live on 7.5.1: rebuilding mosquitto 2.1.1 -> 2.1.2 left environment.VERSION at
+// 2.1.1. From 7.6 this does not happen and the check below is not made
+// (rebuildRefreshesImageConfig, rebuild.go).
 
 type ociRuntime struct {
 	Entrypoint []string
