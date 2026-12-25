@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 
 	"github.com/minihci/tink/internal/incusapi"
@@ -21,41 +20,40 @@ func runRoot(t *testing.T, args ...string) error {
 	return root.Execute()
 }
 
-func TestHostLocalCommandsRefuseUnderARemote(t *testing.T) {
-	for _, args := range [][]string{
-		{"--remote", "homelab", "deploy"},
-	} {
-		err := runRoot(t, args...)
-		if err == nil || !strings.Contains(err.Error(), `remote "homelab"`) || !strings.Contains(err.Error(), "works on the host it runs on") {
-			t.Errorf("%v: expected a refusal naming the remote, got %v", args, err)
-		}
+// The server is chosen once, in the root command, for whatever subcommand runs: `version` touches no server, so it shows the choice alone.
+func TestTheRemoteFlagChoosesTheServer(t *testing.T) {
+	if err := runRoot(t, "--remote", "homelab", "version"); err != nil {
+		t.Fatal(err)
+	}
+	if got := incusapi.Remote(); got != "homelab" {
+		t.Errorf("remote = %q, want the one --remote names", got)
 	}
 }
 
 func TestEnvironmentChoosesTheRemoteToo(t *testing.T) {
 	t.Setenv("TINK_REMOTE", "homelab")
-	err := runRoot(t, "deploy")
-	if err == nil || !strings.Contains(err.Error(), `remote "homelab"`) {
-		t.Errorf("$TINK_REMOTE must apply: %v", err)
+	if err := runRoot(t, "version"); err != nil {
+		t.Fatal(err)
+	}
+	if got := incusapi.Remote(); got != "homelab" {
+		t.Errorf("$TINK_REMOTE must apply: remote = %q", got)
 	}
 }
 
 func TestTheFlagBeatsTheEnvironment(t *testing.T) {
 	t.Setenv("TINK_REMOTE", "homelab")
-	err := runRoot(t, "--remote", "other", "deploy")
-	if err == nil || !strings.Contains(err.Error(), `remote "other"`) {
-		t.Errorf("--remote must win over $TINK_REMOTE: %v", err)
+	if err := runRoot(t, "--remote", "other", "version"); err != nil {
+		t.Fatal(err)
+	}
+	if got := incusapi.Remote(); got != "other" {
+		t.Errorf("--remote must win over $TINK_REMOTE: remote = %q", got)
 	}
 }
 
 func TestLocalIsNotARemote(t *testing.T) {
 	t.Cleanup(func() { incusapi.UseRemote("") })
 	incusapi.UseRemote("local")
-	if err := refuseUnderRemote("tink deploy")(nil, nil); err != nil {
-		t.Errorf("'local' is the local daemon, not a remote: %v", err)
-	}
-	incusapi.UseRemote("")
-	if err := refuseUnderRemote("tink deploy")(nil, nil); err != nil {
-		t.Errorf("no remote must not refuse: %v", err)
+	if incusapi.IsRemote() {
+		t.Error("'local' is the local daemon, not a remote")
 	}
 }

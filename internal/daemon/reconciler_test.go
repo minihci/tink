@@ -279,6 +279,6 @@ func TestEveryPassThatRewroteSomethingIsInTheLogEvenWhenTheStateIsTheSame(t *tes
 		eventually(t, "another pass", func() bool { return h.passes.Load() >= n })
 	}
 	eventually(t, "a log line for each rewrite", func() bool {
-		return strings.Count(h.log.text(), "rewrote it") >= 3
+		return strings.Count(h.log.text(), "put it back") >= 3
 	})
 }

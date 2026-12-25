@@ -1,6 +1,6 @@
 # Design: an exec check that compares live output with a declared file
 
-**Status: describes what is built, 2026-10-13. Built** (#79) and **verified against a throwaway Headscale** with the four lab checks below. It closes the gap the Headscale lab found in getting a policy live ([identity-projector-design.md](identity-projector-design.md), "Experiments"). Claims are marked **[lab]**, **[code]** or **[verify]**.
+**Status: describes what is built, 2026-10-13. Built** (#79) and **verified against a throwaway Headscale** with the four lab checks below. It closes the gap a Headscale lab found in getting a policy live. Claims are marked **[lab]**, **[code]** or **[verify]**.
 
 ## The gap
 
@@ -17,20 +17,20 @@ But the policy case does have something live to inspect: `headscale policy get` 
 
 ## The shape **[code]**
 
-A third guard, `check_output`: the work is done when a command's output equals the declared content of a file resource.
+A third guard, `expect`: the work is done when a command's output equals the declared content of a file resource.
 
 ```yaml
 kind: file
 name: headscale-policy
 instance: headscale
 path: /etc/headscale-policy.hujson
-source_path: policy.hujson
+from: policy.hujson
 ---
 kind: exec
 name: headscale-policy-set
 instance: headscale
 command: [/ko-app/headscale, -c, /etc/headscale.yaml, policy, set, -f, /etc/headscale-policy.hujson]
-check_output:
+expect:
   command: [/ko-app/headscale, -c, /etc/headscale.yaml, policy, get]
   equals: headscale-policy        # the file resource whose declared content the output must equal
 ```
@@ -38,8 +38,8 @@ check_output:
 Rules:
 
 1. **Converged** when the check command exits 0 and its standard output equals the declared content of the named file resource, after trimming trailing whitespace from both. **Not converged** otherwise, including when the command fails: `policy get` before any policy is set exits non-zero ("acl policy not found") **[lab]**, and that is exactly "not done yet". This is the existing convention for `check`: non-zero means run the command.
-2. **Exactly one** of `check`, `check_output` and `triggers`. The loader enforces it, as it does today for two.
-3. **`equals` must name a `kind: file` resource** in the stack, on the same instance, with declared content (`content` or `source_path`). Anything else is a load error. It also **implies the ordering edge**: the exec runs after that file is placed.
+2. **Exactly one** of `check`, `expect` and `triggers`. The loader enforces it, as it does today for two.
+3. **`equals` must name a `kind: file` resource** in the stack, on the same instance, with declared content (`content` or `from`). Anything else is a load error. It also **implies the ordering edge**: the exec runs after that file is placed.
 4. **After running `command`, check again.** If the output still differs, the apply fails with a message that says so, instead of reporting a change that did not take effect. (The existing `check` does not re-check; here the comparison is cheap and the failure is silent otherwise.)
 5. **`plan` never prints the content.** It says `would run: the live output of 'policy get' differs from file/headscale-policy` (or that the check failed, and why).
 6. **Bounded.** Output over 1 MiB is an error, not a comparison. A policy is a few kilobytes.
@@ -49,7 +49,7 @@ Rules:
 
 - **`triggers` that name a file** (re-run when the file's declared content changes). Small, and it fits the stored-hash mechanism. But it only remembers that the command ran: if the live policy is changed by hand it stays wrong, and a failed first run is hard to tell from a success. It is the guard the code says to avoid where a live one is possible.
 - **A shell script as the check.** The image has no shell. Adding one is not tink's call.
-- **A `kind: policy` for Headscale.** Engine-specific. The mechanism is general (any engine with a get/set pair: a proxy's loaded config, a directory's seeded content), and a role-level kind can wrap it later, as the second step.
+- **A `kind: policy` for Headscale.** Engine-specific. The mechanism is general (any engine with a get/set pair: a proxy's loaded config, a directory's seeded content), and a kind of its own could wrap it later.
 - **Sending a signal** (file mode). Needs a process on the host that can signal; tink under `--remote` has none **[lab]**.
 
 ## What it buys
@@ -61,7 +61,7 @@ Rules:
 
 ## Where it is in the code **[code]**
 
-`internal/resolve/checkoutput.go` holds the guard: the `OutputCheck` type, the `equals` rule (`validateCheckOutputs`) and the copy of the file's declared content into the check (`resolveCheckOutputs`). The comparison and the re-check after the command are in `exec.go`; the exec guard is documented in [resolver-architecture.md](resolver-architecture.md#update-2026-10-13-an-exec-can-compare-live-output-with-a-declared-file-check_output).
+`internal/resolve/expect.go` holds the guard: the `Expectation` type, the `equals` rule (`validateExpects`) and the copy of the file's declared content into the check (`resolveExpects`). The comparison and the re-check after the command are in `exec.go`; the exec guard is documented in [resolver-architecture.md](resolver-architecture.md#update-2026-10-13-an-exec-can-compare-live-output-with-a-declared-file-expect).
 
 ## Tests
 

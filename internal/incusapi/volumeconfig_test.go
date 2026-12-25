@@ -123,3 +123,16 @@ func TestMergeVolumeConfigReturnsTheOriginalErrorWithTheVolumeNamed(t *testing.T
 		t.Errorf("a volume that is not there is an error, not a silent create: %v", err)
 	}
 }
+
+func TestMergeVolumeConfigRemovesAKeyGivenEmpty(t *testing.T) {
+	s := &volServer{vol: api.StorageVolume{StorageVolumePut: api.StorageVolumePut{
+		Config: map[string]string{"user.mine": "keep", "user.tink.outcome.helper.pause": "2026-12-24T12:00:00Z"},
+	}}}
+	if err := MergeVolumeConfig(s, "", "fast", "helper-status", map[string]string{"user.tink.outcome.helper.pause": "", "user.never-there": ""}); err != nil {
+		t.Fatal(err)
+	}
+	got := s.updates[0].Config
+	if _, has := got["user.tink.outcome.helper.pause"]; has || len(got) != 1 || got["user.mine"] != "keep" {
+		t.Errorf("the key is gone, not stored empty, and the rest is kept: %v", got)
+	}
+}

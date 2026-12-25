@@ -1,15 +1,15 @@
-# `tink import`: a compose file in, a stack out
+# `tink compose import`: a compose file in, a stack out
 
 **Status: built as a spike for the proposal in #179, unit-tested against the survey's compose files, and run live on a local Incus 7.5.1 server (L-2026-10-21b): five imported stacks (Vaultwarden, Uptime Kuma, Audiobookshelf, Actual Budget, WordPress with MySQL) were applied with `tink plan apply`, each answered on its port, and a second plan said no changes. #205 widened the subset to what `tink run` already accepts (`privileged`, `devices`, tmpfs) and added three tests so the two cannot drift; a stack with those keys was applied on a local Incus 7.5.1 server, the tmpfs sizes and the device were there, and a second plan said no changes.** Claims are marked **[code]**, **[lab]** or **[corpus]**.
 
 ```
-tink import compose.yaml > tink.yaml          # warnings and notes go to stderr, the stack to stdout
-tink import --stack blog compose.yaml         # name the stack when the file has no name:
+tink compose import compose.yaml > tink.yaml          # warnings and notes go to stderr, the stack to stdout
+tink compose import --stack blog compose.yaml         # name the stack when the file has no name:
 ```
 
 It is `tink run` for a compose file. Each service becomes the same options `tink run` takes and goes through the same translation (`internal/dockerrun`), so a port or a volume means the same thing in both **[code]**. What it writes is a stack you keep and edit; nothing reads the compose file again, and tink holds no record of the import.
 
-It carries what the compose file says about the app and nothing about the site: no project, network, address, published name or backup policy. A comment after each volume says its backup answer is missing, and `tink plan` warns until you give one.
+It carries what the compose file says about the app and nothing about the server it will run on: no project, network, address or backup policy. A comment after each volume says its backup answer is missing, and `tink plan` warns until you give one.
 
 ## What it does with each key
 
@@ -31,8 +31,8 @@ The subset began as the keys the survey's 18 compose files use (`corpus/`; the f
 | `tmpfs`, `shm_size` | a `disk` device with `source: tmpfs:` and a size (`/dev/shm` for `shm_size`; an instance already has a 64 MiB one, and the device replaces it). Any tmpfs option other than `size` is noted as ignored: Incus's tmpfs device has none |
 | `healthcheck`, `stop_grace_period`, `extra_hosts`, `cap_add` | dropped, with a warning and a comment in the output |
 | `container_name`, `hostname`, `version` | ignored, with a note |
-| `networks`, top-level `networks` | the networks are not made: a stack's apps share the one bridge tink derives (`network: own`). One thing is read, `internal: true` on a network, and it becomes the stack's `egress` (below) |
-| `network_mode` | refused. `host`: host networking has no equivalent, and the message says what the Incus answer is (a NIC on the LAN's bridge, which is the site's decision) and where it is described. `none`: it gives the container no network at all, tink has no equivalent for one instance, and the message points at `internal: true`, which becomes `egress: none`. Any other value says which are explained |
+| `networks`, top-level `networks` | the networks are not made: the instances join the network of the profile they use, until you give them another. One thing is read, `internal: true` on a network, and it becomes a warning (below) |
+| `network_mode` | refused. `host`: host networking has no equivalent, and the message says what the Incus answer is (a NIC on the LAN's bridge, which is a decision about your network) and where it is described. `none`: it gives the container no network at all, tink has no equivalent for one instance, and the message says how to forbid outbound traffic with a `kind: network-acl`. Any other value says which are explained |
 | `read_only` | refused: a read-only root disk is possible but an app image tried did not start with one ([docker-to-tink.md](docker-to-tink.md)) |
 | `security_opt`, `cap_drop` | refused: Incus has no instance key for an AppArmor profile, no-new-privileges or a dropped capability, and a hardening that silently does not happen is worse than a refusal |
 | `name` (top level) | the stack's name |
@@ -41,19 +41,13 @@ The subset began as the keys the survey's 18 compose files use (`corpus/`; the f
 Anything not in this table is refused, naming the key and the service. The table is checked against the code in both directions (`internal/compose/drift_test.go`), and a field of `tink run`'s options that import neither fills nor
 explains does not build (`internal/compose/classify.go`): see the next section.
 
-## Network and egress (#225)
+## Networks, and `internal: true`
 
-The stack the importer writes says `network: own` (a bridge of its own, made and secured by tink) and an `egress`, because the second needs the first (`docs/network.md`). The egress follows what Compose does: a service can send traffic out unless every network it is on is `internal: true`. A service with no `networks:` key is on the project's `default` network, which a file can mark internal too; a network the file does not define counts as not internal.
+The stack the importer writes names no network: each instance joins the network of the profile it uses (on most servers the default bridge), where the services of the file reach each other by name. A bridge of the stack's own, with an ACL, is three documents you add ([network.md](network.md#a-bridge-of-the-stacks-own)); the stacks under `corpus/stacks/` are imports with those added.
 
-| The file | The stack says |
-|---|---|
-| no network is internal (nearly every file) | `egress: open` |
-| every service is on internal networks only (the corpus has one: Whisper's page, "Running Without Internet Access") | `egress: none` |
-| some services are, some are not | refused, naming both: a stack has one bridge, so it cannot isolate some of its apps from the outside |
+One thing a compose file says about networks would be lost that way, so it is read. Compose lets a service send traffic out unless every network it is on is `internal: true`. A service with no `networks:` key is on the project's `default` network, which a file can mark internal too; a network the file does not define counts as not internal. For each service that compose would keep from sending traffic out, the importer warns, by name, that the stack it wrote does not, and says how to get the same: a `kind: network-acl` with no egress rule, attached to the instance's NIC. The corpus has one such file (Whisper's page, "Running Without Internet Access"). **[code]**
 
-`open` is Incus's `allow` on the bridge, not a promise of internet access. Before this, `internal: true` was dropped with a note that networks are ignored, and the stack came out allowing what the author had asked to forbid. **[code]**
-
-## Why `tink run` and `tink import` cannot drift (#205)
+## Why `tink run` and `tink compose import` cannot drift (#205)
 
 Import builds on `tink run`'s translation, but fills its options key by key, so a flag added to `tink run` would not reach import by itself. That is how `devices`, `privileged` and a tmpfs came to be accepted by one door and refused by the other. Three tests close that **[code]**:
 
@@ -61,7 +55,7 @@ Import builds on `tink run`'s translation, but fills its options key by key, so 
 2. Every compose key the importer knows has a row in the table above, and every key in the table is known to the importer.
 3. For six corpus apps whose upstream page gives a `docker run` line and a compose file, the line is parsed with `tink run`'s own flags, the compose file with the importer, and the instance config and devices must be equal (`cmd/tink/corpus_doors_test.go`, with the line in `internal/compose/testdata/APP/run.txt`). In five of the six, upstream's two forms disagree (a restart policy, a stop timeout, a user, a volume, an environment variable); `run.txt` follows the compose file and a comment names each difference. An app with an importable compose file and a `docker run` line that has no `run.txt` fails the test.
 
-A service called `actual_server` is written `actual-server`: an instance name cannot hold an underscore, and a note says so. A volume that shares a service's name (WordPress's `wordpress`) gets `-data`, because a stack has one namespace for every kind.
+A service called `actual_server` is written `actual-server`: an instance name cannot hold an underscore, and a note says so. A volume that shares a service's name (WordPress's `wordpress`) gets `-data`, because a stack has one namespace for every kind. `tink run` does the same for `-v NAME:/path --name NAME`, with one difference: the run looks at the server and refuses when a volume of either name exists already, and import, which reads no server, does not. After an import, `tink plan` shows whether the `-data` volume would be created or is there already.
 
 ## What the survey did with it
 
@@ -76,7 +70,7 @@ The imported stacks of five apps were applied on a local server and answered **[
 
 ## What the second set did (the Home Assistant companions, #204 and #205)
 
-The install pages added by #204 give seven more compose examples, and Home Assistant's own is an eighth. On `main` before #205, `tink import` took one of the seven (Node-RED) and refused six, for `network_mode: host` (4), `devices` (2), `privileged`, a `tmpfs` volume, `read_only`, `security_opt` and `${VAR}` forms (3) (`corpus/status.md`). #205 added `privileged`, `devices`, `tmpfs` and `shm_size`, read `$VAR` and a default that is itself a variable, and gave the refusals that remain a way out. Run over the same pages again **[code: `tink import` on each example, 2026-10-23]**:
+The install pages added by #204 give seven more compose examples, and Home Assistant's own is an eighth. On `main` before #205, `tink compose import` took one of the seven (Node-RED) and refused six, for `network_mode: host` (4), `devices` (2), `privileged`, a `tmpfs` volume, `read_only`, `security_opt` and `${VAR}` forms (3) (`corpus/status.md`). #205 added `privileged`, `devices`, `tmpfs` and `shm_size`, read `$VAR` and a default that is itself a variable, and gave the refusals that remain a way out. Run over the same pages again **[code: `tink compose import` on each example, 2026-10-23]**:
 
 | Example | Result |
 |---|---|

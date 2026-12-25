@@ -1,8 +1,8 @@
 # Ownership stamps
 
-**The applied record (#312, the third intent key below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server on 2026-11-09 (L-2026-11-09f; see [Run live](#the-applied-record)).** **Status: phase 1 ("Write") is built and was run live on a disposable Incus 7.5.1 server (2026-10-20); phases 2 and 3 are not built. The resource stamp (#309, the second stamp below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server (2026-11-09, L-2026-11-09b): see [Run live](#run-live).** The design is issue #133 (the whole of it: the rules, the removal that is not built, the open questions); this page records what exists. Phase 1 is #127.
+**The applied record (#312, the third intent key below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server on 2026-11-09 (L-2026-11-09f; see [Run live](#the-applied-record)).** **Status: phase 1 ("Write") is built and was run live on a disposable Incus 7.5.1 server (2026-10-20); phases 2 and 3 are not built. The resource stamp (#309, the second stamp below) is built, unit-tested against fakes, and run live on a disposable Incus 7.5.1 server (2026-11-09, L-2026-11-09b): see [Run live](#run-live).** **Removing an object the stack no longer declares is built and was run live on Incus 7.8 on 2026-12-24 (L-2026-12-24): see [Removing what is no longer declared](#removing-what-is-no-longer-declared).** The design was issue #133, and for the removal it is the [MVP design](superpowers/specs/2026-12-23-mvp-design.md), section 3; this page records what exists. Phase 1 is #127.
 
-An ownership stamp is one config key, `user.tink.intent.stack`, whose value is the name the stack gives itself with a `kind: stack` document. It answers "which stack made this object?" from the object, without a state file, the way a volume's backup policy already lives on the volume. It is a record, not a lock: nothing in phase 1 decides what may be removed, and tink still never deletes an object. It is one of tink's *intent* keys (written from the declaration, under `user.tink.intent.`); what an intent key is, and the facts and outcomes beside it, is defined once, in the [glossary](glossary.md#key-classes) and `internal/ownership`.
+An ownership stamp is one config key, `user.tink.intent.stack`, whose value is the name the stack gives itself with a `kind: stack` document. It answers "which stack made this object?" from the object, without a state file, the way a volume's backup policy already lives on the volume. It is a record, not a lock. It is one of tink's *intent* keys (written from the declaration, under `user.tink.intent.`); what an intent key is, and the outcomes beside it, is defined once, in the [glossary](glossary.md#key-classes) and `internal/ownership`.
 
 ## The resource stamp, and the five states
 
@@ -41,7 +41,7 @@ Every object tink **creates** for a named stack carries both stamps in the creat
 | instance | the instance's own `config` (its local config, never the expanded one), in the creation request |
 | image | the image's `properties`, written into the `metadata.yaml` of the import (an image has no `config`) |
 
-Not stamped: a project that is only **named** by `project:` (it is a reference, never made by the stack); the daemon helper and its project (`kind: helper` is installed by the helper's own installer, which makes the project); and the declarations that are no object (`file`, `exec`, `backup-target`, `publish`, `stack`). A stack with **no** `kind: stack` name stamps and adopts nothing, as before, and `plan` says so in one line.
+Not stamped: a project that is only **named** by `project:` (it is a reference, never made by the stack); the helper and its project (`kind: helper` is installed by the helper's own installer, which makes the project); and the declarations that are no object (`file`, `exec`, `backup-target`, `stack`). A stack with **no** `kind: stack` name stamps and adopts nothing, as before, and `plan` says so in one line.
 
 ## Objects that exist already
 
@@ -62,9 +62,9 @@ The stamps are a **dimension** of a plan, outside the diff of every kind:
 
 ## The applied record
 
-The owner and resource stamps say whose an object is. A third intent key, `user.tink.intent.applied`, says **what tink applied to it**: the config keys it set (with their values), the devices it gave (as whole blocks), the profile list of an instance, and the rules of a network ACL, as the stack declared them the last time tink wrote the object. It is one line of JSON with a `proto`; the code is `internal/applied`, a leaf package (it imports only `internal/ownership`) so the resolver and a daemon can both read it and neither imports the other.
+The owner and resource stamps say whose an object is. A third intent key, `user.tink.intent.applied`, says **what tink applied to it**: the config keys it set (with their values), the devices it gave (as whole blocks), the profile list of an instance, the rules of a network ACL, whether an instance is declared running or stopped (`state`), and whether the object opts out of the daemon's correction (`heal`), as the stack declared them the last time tink wrote the object. It is one line of JSON with a `proto`; the code is `internal/applied`, a leaf package (it imports only `internal/ownership`) so the resolver and a daemon can both read it and neither imports the other.
 
-**Why.** A declaration only says what an object should have. A key or a device that the stack used to declare and has dropped is, without a record, the same as one a person added by hand: tink cannot tell them apart, so it could not take it back. With the record it can, exactly, and the repository is the truth for what it declared. A later healing pass has what it needs to compare live state against.
+**Why.** A declaration only says what an object should have. A key or a device that the stack used to declare and has dropped is, without a record, the same as one a person added by hand: tink cannot tell them apart, so it could not take it back. With the record it can, exactly, and the repository is the truth for what it declared. It is also what the daemon compares the live object with: the daemon holds no stack files, and puts back what differs from the record ([drift.md](drift.md)).
 
 **What is written, and when.** It is written **in the same call as the config it describes**, so after an ordinary apply the record and the config cannot disagree, and a disagreement means a hand edit:
 
@@ -76,7 +76,7 @@ The owner and resource stamps say whose an object is. A third intent key, `user.
 
 An ordinary `plan apply` on an object this stack owns (`here`, or `unbound`, whose resource stamp is written at the same time) that has no record, or an out-of-date one, writes it: in the same write as a real change, or alone through the narrow stamp-only write otherwise, which restarts nothing, whatever `restart:` says (a test with a recording server fails if it does). It never writes a record on an object that is unstamped, a copy or another stack's. `--adopt` writes the two stamps only; there is no adopt-time special case, the next ordinary apply writes the record. A stack with no name owns nothing and records nothing.
 
-**What is in it, and what is not.** The keys a person declares in `config:` (facts such as `user.tink.role` included) with their values; each device as the block that was applied; the declared `profiles:` of an instance; both rule lists of an ACL, including the ingress rules the derive stage filled in. Left out, because another pass owns them: the other intent stamps (owner, resource, publish, site, derive, backup policy), outcomes, the snapshot keys a volume's `backup:` block writes (the backup capability owns them, and `backup: none` deliberately leaves a schedule alone), and a volume's creation-only `initial.*` keys, which Incus reads once. A recorded profile list is for a later healing pass: nothing takes a profile off an instance, because `apply` never changes an instance's profiles.
+**What is in it, and what is not.** The keys a person declares in `config:` with their values; each device as the block that was applied; the declared `profiles:` of an instance; both rule lists of an ACL (a direction declared with no rules is recorded as an empty list, which is not the same as a direction that is not declared); an instance's declared run state (`"state":"running"` or `"stopped"`, [drift.md](drift.md#declared-stopped-state)); and `"heal":{"none":"REASON"}` when the resource opts out of correction. Left out, because another pass owns them: the other intent stamps (owner, resource, backup policy), outcomes, the snapshot keys a volume's `backup:` block writes (the backup capability owns them, and `backup: none` deliberately leaves a schedule alone), and a volume's creation-only `initial.*` keys, which Incus reads once. A recorded profile list is the daemon's to put back; nothing takes a profile off an instance, because neither `apply` nor the daemon removes one that was added by hand.
 
 **Secrets and size.** The record never holds a value that must not be copied, and it is never a snapshot. A key whose value held a `${secret:}` reference, a key whose name looks like a secret (`secrets.SensitiveKey`), a device with such a field, and any value over **2 KiB** (cloud-init user data and long environment values are the realistic ones) are listed **by name only**: they are still tink's, so removing one works, but their values are never stored and never put back. `plan` says in a note which values were too large. A record over **32 KiB** is cut to names (no values, profiles or rules), with a warning; one that is too long even then is not written, with a warning, and nothing is removed because of it. The limits are tink's: Incus has no limit of its own below the whole request body (1 MiB, shared by everything in one write) [lab, Incus 7.5.1, 2026-11-09, L-2026-11-09d: the request body of a whole update is limited to 1 MiB, there is no smaller limit on one value, and values are stored as sent apart from this].
 
@@ -97,7 +97,7 @@ One function, `applied.StaleApplied`, decides them, and `plan` and `apply` both 
 - **Never tink's or Incus's own keys.** `StaleApplied` never returns a key under `user.tink.intent.`, `user.tink.outcome.` or `volatile.`, even from a record that lists one.
 - **A secret-named key that is removed is reported without its value** (`(value hidden) -> (unset)`).
 - **A network ACL** replaces a direction it declares as a whole, as before. A direction it no longer declares at all loses the rules the record lists there, and a rule added by hand stays.
-- **A bridge that instances use** counts a removed key as a change to it: it needs `allow_disruption: true` like any other, except an ACL attachment (`security.acls`), for the reason given for the same exception on a set.
+- **A bridge that instances use** counts a removed key as a change to it: it needs `disruptive: true` like any other, except an ACL attachment (`security.acls`), for the reason given for the same exception on a set.
 - **A record that cannot be read** (not JSON, or another protocol) is treated as absent, said in one fixed phrase in `plan`'s grouped line, and replaced by the next apply; nothing is removed because of it.
 
 **Display.** The record is a derived stamp, so it is never a change line and never an exit status, and `plan` never prints its value. Where a declared object that is `here` has no record, or one that this declaration changes, `plan` ends with one more grouped line each, which says only that:
@@ -112,7 +112,7 @@ applied record: the applied record cannot be read on 1 declared object: profile/
 
 **Run live** (L-2026-11-09f), on a disposable Incus 7.5.1 server over `--remote`, with the tink of this change and, for the object without a record, the tink of `main` before it: applying a stack wrote the record in the same call (config keys with their values, devices as whole blocks); a key whose name looks like a secret was listed by name only and its value appeared nowhere in the record; an empty-valued key was neither on the object nor in the record; a second plan said no changes; a key and a device added by hand were reported as extras and left alone. Dropping a config key, a device and a profile key from the YAML was shown by `plan` as removals "applied by this stack before, no longer declared", and `apply` removed exactly those: the hand-added key and device stayed, the instance's process id was unchanged, and the record was rewritten. An instance made by `main` (no record) was planned with the line that says `plan apply` writes it and restarts none, and an ordinary apply wrote it with the process id unchanged; dropping a key from its declaration afterwards removed that key. A copy of an instance that carried a record listing a key and a device was declared with less: `plan` showed no removals for it (they were reported as extras, with the ownership line for a copy), and `apply` changed none of them.
 
-**Not run live:** the record on a network, a network ACL and a storage volume (fakes only); the size rule (a value over 2 KiB, a record over 32 KiB); a stack applied through `--adopt`; the rebuild path; and anything reading the record in the daemon (not built).
+**Not run live:** the size rule (a value over 2 KiB, a record over 32 KiB), and a stack applied through `--adopt`. The record on a network, a network ACL and a storage volume was written by `plan apply` and read back by the daemon, which put back what differed from it, on Incus 7.8 (L-2026-12-24, [drift.md](drift.md#run-live)); an instance that was rebuilt kept its record there too.
 
 ## Adopting
 
@@ -136,6 +136,78 @@ It is a pass of its own and not a part of converging, because converging would m
 A project and an image are create-only for everything else, so each gets a narrow update that changes those two keys: a project's write echoes its own config, and an image's write echoes its `profiles` (Incus resets them to `["default"]` when a write leaves them out). A profile, volume, network and ACL are a read and a write of the object with the keys added, under the etag read, so a concurrent edit is never overwritten: Incus refuses the write, and it is read again and redone (up to three times, `incusapi.RetryOnConflict`), which asks again whether the object is still one that is claimed.
 
 A running **virtual machine** can be stamped live, but Incus marks it as needing a reset (`volatile.vm.needs_reset`), so its next reboot is a full restart and not a warm one. Adopt prints a line for it; it cannot be avoided.
+
+## Removing what is no longer declared
+
+A stack is the files `tink plan` or `tink plan apply` was given. An object on the server that carries **both** stamps of that stack (its name, and the object's own address) and that no document in those files declares is **no longer declared**. `plan` lists it, and `plan apply` deletes it after asking. This is the MVP design's section 3; the code is `internal/resolve/remove.go` and `cmd/tink/remove.go`.
+
+```
+$ tink plan a.yaml
+level 0:
+  storage-volume/shop-data: no changes
+level 1:
+  instance/web: no changes
+no longer declared, would delete after asking (1). Stack shop is what these files declare: a.yaml
+  instance/default/cache (a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted)
+summary: 1 to delete
+```
+
+**What is never listed.** An object with no stamp, an object another stack stamped, a copy (an `incus copy` keeps the stamps of what it was copied from, so its resource stamp names another object) and an object with the owner stamp and no resource stamp yet. They are not the stack's to delete, so they are not on the list, not even as kept. A stack with no name (no `kind: stack` document) owns nothing and lists nothing.
+
+**What is listed and kept.**
+
+- **Data.** A custom storage volume and a virtual machine hold what the stack file cannot make again. They are listed as `kept, holds data` on every plan and every apply, and they stay until `tink plan apply --delete-data`. A container is not data: its root disk goes with it, and so do its snapshots. The line says so, with the number of snapshots when it has any (`its root disk and its 3 snapshots go with it`), and says which volumes are objects of their own.
+- **What Incus itself never deletes.** Every project's profile `default`, and the project `default`. A stack can own one (it was claimed with `--adopt`) and stop declaring it. Incus refuses to delete it, so tink never asks: the line says `kept, Incus never deletes a project's default profile` (or `the project default`). What the stack set on it stays as it is. To stop the line, declare it again or take its stamps off by hand as below. A default profile whose project is itself on the list is not listed: it goes with the project.
+- **What something that stays still uses.** A profile used by an instance that is not on the list, a bridge with such an instance on it, an ACL on such a bridge, a volume attached to one, and a project that would still hold anything. The line names what uses it (`kept, still used by instance/default/other`).
+
+A kept object is not a change: it does not change `plan`'s exit status and it is not asked about. It stops being listed when it is declared again, when it is deleted, or when its stamps are taken off by hand (`incus storage volume unset POOL NAME user.tink.intent.stack`, and the same for `user.tink.intent.resource`). A kept volume that carries a copy policy keeps being copied by the helper until then ([volume-backup.md](volume-backup.md)).
+
+**The question.** `plan apply` first converges what the files declare. Then it prints the list, with the stack's name and the files it was read from, and asks `Delete these N object(s)? [y/N]`. Only `y` or `yes` deletes.
+
+```
+$ tink plan apply a2.yaml
+summary: 0 converged, 0 changed, 0 blocked, 0 failed
+no longer declared by stack shop, and kept (1):
+  storage-volume/default/default/shop-data: kept, holds data (`tink plan apply --delete-data` deletes it)
+no longer declared, to delete (2). Stack shop is what these files declare: a2.yaml
+  instance/default/cache (a container: its root disk goes with it, and no volume is attached, so everything it wrote is deleted)
+  instance/default/web (a container: its root disk goes with it; its volumes (shop-data) are objects of their own)
+Delete these 2 object(s)? [y/N] y
+instance/default/cache: deleted
+instance/default/web: deleted
+deleted 2 object(s) that stack shop no longer declares
+```
+
+Nothing is deleted when:
+
+- the answer is anything but yes (exit status 4);
+- there is no terminal to ask on and `--yes` was not given (exit status 4). `--yes` is the answer for a script;
+- a file failed to load: the command ends before it reads the server;
+- the apply left anything BLOCKED or SKIPPED, a resource failed, or it was interrupted (exit status 3 or 1). `--yes` does not change this. The server is then not what the files say, and a deletion is the one change that cannot be taken back.
+
+**The files are the stack.** Leaving a file off the command line makes everything it declares "no longer declared". That is why the heading names the files that were read, and why the list is shown before anything is asked. A stack of nothing but its `kind: stack` document lists everything the stack owns, which is how a whole stack is taken down.
+
+**`--delete-data`** deletes the first list as above, then reads the server again and prints a second list under `--delete-data: data, and what can only go with it, to delete`: the volumes, the virtual machines, and what could not go before them (a bridge a virtual machine was on, a project that held a volume). It has a question of its own, `Delete these N object(s)? Data that is deleted cannot be brought back.` `--yes` answers both.
+
+**The order** is the one the server accepts: instances (a running one is stopped first), profiles, volumes, images, networks, ACLs, and a project last. A project goes only when nothing would be left in it but its default profile and the server's cached copies of pulled images, which go with it. Deleting stops at the first failure and says what was deleted and what is left; the next apply reads the server again and goes on from there.
+
+**Images.** An image a `kind: image` document imported carries the stamps, so it is listed and deleted like a profile when the document goes. It is not treated as data: the file it was imported from is the stack's.
+
+**Who deletes.** Only `tink plan apply`, after the question. The helper's daemon never calls this code.
+
+**What the server must allow.** The list is read with the calls that span all projects. What a client certificate restricted to some projects gets from them has not been tried.
+
+**Run live** (L-2026-12-24, Incus 7.8, the tink of this change, containers only):
+
+- A stack of two files with three containers and two volumes. `plan` with one of the files listed two containers to delete and one volume kept, and exited 2. `plan apply` with that file and no terminal deleted nothing and exited 4; on a terminal, answering `n` printed `nothing was deleted` and exited 4. All three containers and both volumes were still there.
+- With a container and its volume taken out of a file, `plan apply` answered with `y` deleted the container; the volume stayed with its contents and was listed as kept; the next plan said `summary: no changes` and exited 0.
+- A resource that was BLOCKED, with `--yes`: `nothing was deleted: the apply did not converge`, exit status 3, every object still there.
+- A stack of only its name: `plan` listed two containers, a bridge and an ACL to delete, and two volumes and the project as kept. `plan apply --yes` deleted the four; `plan apply --yes --delete-data` then deleted both volumes and the project, with the one cached image in it.
+- A deletion that fails partway: three containers to delete, the second with `security.protection.delete` set by hand. `plan apply --yes` deleted the first, stopped with `deleting stopped: 1 deleted, 2 left`, named both and Incus's reason, and exited 1. The next `plan` listed the two. With the protection taken off, the next `plan apply --yes` deleted them and exited 0.
+- A project's `default` profile that the stack owned (claimed with `--adopt`) and stopped declaring: listed as `kept, Incus never deletes a project's default profile`; `plan apply --yes` exited 0 three times in a row (the last with `--delete-data`), and `plan` then said no changes. With the project itself no longer declared, the project was deleted and the profile was not listed. The project `default`, adopted and no longer declared: `kept, Incus never deletes the project default`.
+- A container with three snapshots and one with a volume and one snapshot: the list said `its root disk and its 3 snapshots go with it` and `its root disk and its 1 snapshot go with it`; one with none said nothing about snapshots.
+
+**Not run live:** a virtual machine (the lab has no KVM), an image from `kind: image`, an interrupt during a deletion (fakes only), and a certificate restricted to some projects.
 
 ## The stamps cannot be declared or exported
 
@@ -164,7 +236,6 @@ On 2026-10-20 on a local test host (a disposable Incus 7.5.1 server, tink built 
 The resource stamp (#309) was run on a disposable Incus 7.5.1 server over `--remote` on 2026-11-09 (L-2026-11-09b), with the tink of this change and, as the control, the tink of `main` before it:
 
 - **Stamps.** An instance, a profile, a network, a network ACL, a project and a storage volume each carried `user.tink.intent.resource` with their own address (for example `instance/default/whoami`, `network/tink0`, `storage-volume/default/default/keep`). A second plan said no changes for them: the stamp is not a change line.
-- **A copy of a published instance.** After `incus copy` of an instance that carries publish stamps, `main` refused to render the site (`error: the name "whoami" is also published by default/<copy's source>: a published name is unique in the zone`, "nothing was rendered") and `tink plan` of the platform stack stopped on it. With this change `plan` of the platform said no changes, and `tink join --from-server` rendered and reported one warning for the copy: its publish, site and derive stamps are ignored.
 - **The scheduler.** With `tink daemon run`, a copy made by `incus storage volume copy` of a managed volume was skipped with "its stamps were made for another object (a copy?)", a volume created by the tink of `main` (owner stamp, no resource stamp) with "it has no resource stamp yet (plan apply writes it)", and the original was scheduled (a copy job was queued). The reasons were read from the daemon's published status document.
 - **An unbound instance.** An instance created by the tink of `main` was planned with the line "has no resource stamp yet: `tink plan apply` writes it and restarts none", and an ordinary `plan apply` wrote `instance/default/legacy`; its process id and uptime were unchanged, so nothing was restarted.
 - **`--adopt`.** A hand-made volume copy that a stack then declared was planned with one grouped line naming it ("carries stamps made for another resource (copies?)"); `plan apply --adopt` rewrote its resource stamp to its own address, and the next plan had no such line.
@@ -173,4 +244,4 @@ Not run live: `tink helper status` reading those reasons (the status document wa
 
 ## Not built
 
-Orphans in `plan`, "stamped elsewhere" as BLOCKED, `--adopt-from OLD`, and removal (`--prune`) are phases 2 and 3 of #133, and wait until something needs them. The `kind: helper` instance is not stamped when the stack installs it.
+"Stamped elsewhere" as BLOCKED and `--adopt-from OLD` are not built. The `kind: helper` instance is not stamped when the stack installs it, so removing its document from a stack never lists it: `tink helper remove` removes a helper.

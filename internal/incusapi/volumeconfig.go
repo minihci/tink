@@ -6,7 +6,7 @@ import (
 	incus "github.com/lxc/incus/v7/client"
 )
 
-// MergeVolumeConfig sets keys on a custom storage volume's config and keeps every other key as it was.
+// MergeVolumeConfig sets keys on a custom storage volume's config and keeps every other key as it was. A key given with an empty value is removed.
 //
 // A volume has no PATCH (an instance does, see PatchInstanceConfig), so this reads the volume, adds the keys to the config it read
 // and writes the whole thing back with the ETag it read: if anyone changed the volume in between, Incus refuses the write (412) and
@@ -33,6 +33,10 @@ func MergeVolumeConfig(s incus.InstanceServer, project, pool, name string, confi
 			merged[k] = v
 		}
 		for k, v := range config {
+			if v == "" {
+				delete(merged, k) // an empty value takes the key off, as it does in a PATCH of an instance
+				continue
+			}
 			merged[k] = v
 		}
 		put.Config = merged

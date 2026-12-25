@@ -186,21 +186,15 @@ func TestSeed_LoaderRules(t *testing.T) {
 			t.Fatalf("rs = %+v, err = %v", rs, err)
 		}
 	})
-	t.Run("seed with derive is refused", func(t *testing.T) {
-		_, err := LoadFile(writeTemp(t, "kind: file\nname: a\ninstance: i\npath: /p\nseed: true\nderive: caddy\ncontent: |\n  # BEGIN tink derive\n  # END tink derive\n"))
-		if err == nil || !strings.Contains(err.Error(), "seed and derive cannot be combined") {
-			t.Fatalf("err = %v", err)
-		}
-	})
 	t.Run("seed on another kind is refused", func(t *testing.T) {
 		if err := Validate(Resource{Kind: KindProject, Name: "p", Seed: true}); err == nil {
 			t.Fatal("no error")
 		}
 	})
-	t.Run("a check_output.equals that names a seed file is refused", func(t *testing.T) {
+	t.Run("a expect.equals that names a seed file is refused", func(t *testing.T) {
 		file := Resource{Kind: KindFile, Name: "policy", Instance: "hs", Content: "{}", Seed: true}
-		exec := Resource{Kind: KindExec, Name: "set", Instance: "hs", CheckOutput: &OutputCheck{Command: []string{"get"}, Equals: "policy"}}
-		err := validateCheckOutputs([]Resource{file, exec})
+		exec := Resource{Kind: KindExec, Name: "set", Instance: "hs", Expect: &Expectation{Command: []string{"get"}, Equals: "policy"}}
+		err := validateExpects([]Resource{file, exec})
 		if err == nil || !strings.Contains(err.Error(), "seed: true") {
 			t.Fatalf("err = %v", err)
 		}

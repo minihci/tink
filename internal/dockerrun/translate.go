@@ -210,7 +210,7 @@ func parseMemory(s string) (string, error) {
 }
 
 // TmpfsIncusDevice is the --incus-device entry that mounts a tmpfs at path, with size (Docker's 64m, a number of bytes; empty for Incus's default,
-// half the memory). It is the entry docs/docker-to-tink.md gives for `--tmpfs`, written once so that tink import and anyone building options by
+// half the memory). It is the entry docs/docker-to-tink.md gives for `--tmpfs`, written once so that tink compose import and anyone building options by
 // hand say the same thing. name is the device's name. Measured on a local Incus 7.5.1: the size is honoured at /cache and at /dev/shm, which
 // is a 64 MiB tmpfs in an instance already and is replaced by the device.
 func TmpfsIncusDevice(name, path, size string) (string, error) {

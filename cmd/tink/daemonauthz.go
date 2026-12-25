@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	incus "github.com/lxc/incus/v7/client"
 	"github.com/spf13/cobra"
 
 	"github.com/minihci/tink/internal/authz"
@@ -30,7 +31,7 @@ The local Unix socket never reaches the scriptlet, so the way back is always ope
   incus config unset authorization.client.tls
 
 It only ever replaces a scriptlet it generated (one that starts with tink's marker), and it will not change a route someone chose. It does not follow the
-volumes and dns helpers that appear later: run plan or apply again when they do. Name the daemon's choices with the same flags it runs with.`,
+volumes that appear later: run plan or apply again when they do. Name the daemon's choices with the same flags it runs with.`,
 	}
 	cmd.AddCommand(newDaemonAuthzPlanCmd(), newDaemonAuthzApplyCmd(), newDaemonAuthzRemoveCmd())
 	return cmd
@@ -38,7 +39,6 @@ volumes and dns helpers that appear later: run plan or apply again when they do.
 
 type authzFlags struct {
 	socket, identity, statusVolume, statusProject string
-	reconcile, derived                            bool
 }
 
 func (f *authzFlags) bind(cmd *cobra.Command) {
@@ -46,8 +46,6 @@ func (f *authzFlags) bind(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.identity, "identity", "", "the daemon's certificate, by its name in the trust store (default: the one `tink helper install` enrols)")
 	cmd.Flags().StringVar(&f.statusVolume, "status-volume", "", "the POOL/VOLUME the daemon publishes its status on (as for tink daemon run)")
 	cmd.Flags().StringVar(&f.statusProject, "status-project", "", "the project of --status-volume (default: the connection's own)")
-	cmd.Flags().BoolVar(&f.derived, "reconcile-derived", false, "the daemon runs with --reconcile-derived: it also reads the instances, profiles and networks, watches events, writes files on the instances that carry a derived file's stamp, and restarts those whose stamp says restart")
-	cmd.Flags().BoolVar(&f.reconcile, "reconcile-dns", false, "the daemon runs with --reconcile-dns: it also reads the instances, profiles and networks, watches events, and writes files on the dns helpers")
 }
 
 func (f *authzFlags) options(socket string) (daemon.AuthzOptions, error) {
@@ -55,7 +53,7 @@ func (f *authzFlags) options(socket string) (daemon.AuthzOptions, error) {
 	if err != nil {
 		return daemon.AuthzOptions{}, fmt.Errorf("connecting to incus: %w", err)
 	}
-	o := daemon.AuthzOptions{Server: server, Identity: f.identity, Reconcile: f.reconcile, Derived: f.derived}
+	o := daemon.AuthzOptions{Server: server, Identity: f.identity}
 	if f.statusVolume != "" {
 		pool, name, ok := strings.Cut(f.statusVolume, "/")
 		if !ok || pool == "" || name == "" {
@@ -199,5 +197,21 @@ func printAuthzPlan(out io.Writer, p daemon.AuthzPlan, script, rules bool) {
 	}
 	if script {
 		fmt.Fprintf(out, "--- scriptlet\n%s", p.Script)
+	}
+}
+
+// keepNarrowingCurrent is the last thing an apply does: when the daemon's certificate is narrowed, its rules name each object a stack owns, so an apply
+// that created or deleted one has made them out of date, and they are rewritten here (daemon.HelperAuthz.Refresh). A server that is not narrowed is not
+// touched. A failure is a warning and not a failed apply: what was applied is applied, and the daemon will report an object it may not write as one it
+// could not put back.
+func keepNarrowingCurrent(out io.Writer, server incus.InstanceServer, az interface {
+	Refresh(incus.InstanceServer) (bool, error)
+}) {
+	changed, err := az.Refresh(server)
+	switch {
+	case err != nil:
+		fmt.Fprintf(out, "warning: the rules of the daemon's narrowed certificate could not be brought up to date with what the stacks own now (%v): `tink daemon authz apply` writes them\n", err)
+	case changed:
+		fmt.Fprintln(out, "daemon: the rules of its narrowed certificate were rewritten for what the stacks own now (`tink daemon authz plan --rules` lists them)")
 	}
 }

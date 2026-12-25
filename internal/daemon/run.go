@@ -1,5 +1,5 @@
 // Package daemon implements "tink daemon run": a long-running process that runs the helper's periodic work -- the backup scheduler
-// and the job executor -- and publishes the status document about them.
+// and the job executor --, keeps what stacks own as it was applied (drift.go), and publishes the status document about all of it.
 //
 // This is a subcommand of the same tink binary, not a separate "tinkd"
 // binary or a client/server split -- considered both and rejected them:
@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/helper"
 )
 
@@ -32,8 +33,10 @@ type RunOptions struct {
 	RestartBackoff time.Duration
 	// Status, if set, publishes the status document about this daemon (see StatusOptions).
 	Status *StatusOptions
-	// Reconciler, if set, keeps derived state in step with the server, woken by its events (see Reconciler). It is off by default.
+	// Reconciler, if set, is one more event-woken loop (see Reconciler), for a caller that has a pass of its own.
 	Reconciler *Reconciler
+	// Drift, if set, keeps what stacks own as it was applied, or reports where it is not (see DriftOptions).
+	Drift *DriftOptions
 }
 
 // Run starts the daemon's workers and runs them until ctx is cancelled (SIGTERM/SIGINT, wired up by the caller) -- a
@@ -55,7 +58,10 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 		if opts.Helper != nil {
 			opts.Helper.Live = live
 		}
-		seedFromStored(ctx, out, opts.Status.Publisher, live)
+		seedFromStored(ctx, out, opts.Status.Publisher, live, opts.Status.Alerts)
+		if a := opts.Status.Alerts; a != nil && a.Logf == nil {
+			a.Logf = func(format string, args ...any) { fmt.Fprintf(out, "tink daemon: "+format+"\n", args...) }
+		}
 	}
 	if h := opts.Helper; h != nil {
 		if h.Logf == nil {
@@ -75,6 +81,11 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 		fmt.Fprintf(out, "tink daemon: reconciler on the Incus event stream, resync every %s\n", rc.resync())
 		start("reconciler", func(ctx context.Context) error { return rc.Run(ctx) })
 	}
+	if d := opts.Drift; d != nil {
+		rc := d.reconciler(live, func(format string, args ...any) { fmt.Fprintf(out, "tink daemon: "+format+"\n", args...) })
+		fmt.Fprintf(out, "tink daemon: %s; on the Incus event stream, and every %s\n", d.describe(), rc.resync())
+		start("drift", func(ctx context.Context) error { return rc.Run(ctx) })
+	}
 	if opts.Status != nil {
 		started := time.Now()
 		so := *opts.Status
@@ -90,8 +101,10 @@ func Run(ctx context.Context, out io.Writer, opts RunOptions) error {
 // new: the clock keeps a state's since when the first pass confirms it, and the list of what the daemon did carries on. It reads the key the publisher
 // writes, from where it writes it. The place it reads from may not be reachable yet (the helper's proxy to the host's API comes up a moment after its
 // process does), so a failed read is tried again a few times, seedRetryDelay apart, before giving up. A document that still cannot be read seeds nothing:
-// the clock starts empty, and there is no version handling to go wrong.
-func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, live *Live) {
+// the clock starts empty, and there is no version handling to go wrong. The alerts are seeded with the same states, so a restart does not send a message
+// about every standing problem again. With no document to read it does, and so it does when the document says a message was waiting to be delivered:
+// better twice than never.
+func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, live *Live, alerts *alert.Notifier) {
 	if p == nil {
 		return
 	}
@@ -100,6 +113,11 @@ func seedFromStored(ctx context.Context, out io.Writer, p *helper.Publisher, liv
 		var st helper.Status
 		if st, err = p.Load(); err == nil {
 			live.Seed(st)
+			if alerts != nil && (st.Alerts == nil || st.Alerts.Undelivered == 0) {
+				// What stood before the restart has been said already. Unless a message was still waiting then: it went with the daemon that held it,
+				// so nothing is taken as said, and whatever still stands is said (again, for most of it).
+				alerts.Seed(st.States)
+			}
 			return
 		}
 		if attempt < seedAttempts {

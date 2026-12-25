@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,7 +56,9 @@ type imageProbe struct {
 	// exist (nothing to compare against); any other failure is err, so it is reported as unverified
 	// instead of being read as "no drift".
 	aliasTarget func(alias string) (fingerprint string, ok bool, err error)
-	registryFP  func(remote, ref string) (string, error)
+	// registryFP is every fingerprint a server may have recorded for what the registry now serves as ref, the current derivation first
+	// (ociFingerprint): the instance was built from this image if its base image is any of them.
+	registryFP func(remote, ref string) ([]string, error)
 }
 
 func checkImage(cfg map[string]string, image string, p imageProbe) imageCheck {
@@ -106,13 +109,17 @@ func checkOCI(cfg map[string]string, remoteName string, remote cliconfig.Remote,
 	if base == "" {
 		return imageCheck{Unverified: []string{fmt.Sprintf("image: the instance records no fingerprint, so %q cannot be verified", display)}}
 	}
-	fp, err := p.registryFP(remoteName, ref)
+	fps, err := p.registryFP(remoteName, ref)
 	if err != nil {
 		return imageCheck{Unverified: []string{fmt.Sprintf("image: could not verify %q against the registry: %v", display, err)}}
 	}
-	if fp == base {
+	if slices.Contains(fps, base) {
 		return imageCheck{}
 	}
+	if len(fps) == 0 {
+		return imageCheck{Unverified: []string{fmt.Sprintf("image: the registry gave no fingerprint for %q", display)}}
+	}
+	fp := fps[0]
 	cur := strings.TrimSuffix(desc, " (OCI)") + refSuffix(gotID)
 	return imageCheck{Drift: []string{fmt.Sprintf("image: %q resolves to %.12s, but the instance was built from %.12s (%s)", display, fp, base, cur)}}
 }
@@ -165,10 +172,12 @@ func remoteHost(remote cliconfig.Remote) string {
 // ---------------------------------------------------------------------------
 // Runtime config an OCI image bakes into an instance at creation.
 //
-// Incus copies oci.entrypoint/cwd/uid/gid and environment.* from the image
-// when it creates the instance (and only if absent). `incus rebuild` does not
-// refresh them, so after a rebuild they describe the OLD image. Verified live:
-// rebuilding mosquitto 2.1.1 -> 2.1.2 left environment.VERSION at 2.1.1.
+// Up to Incus 7.5, Incus copies oci.entrypoint/cwd/uid/gid and environment.* from
+// the image when it creates the instance (and only if absent), and `incus rebuild`
+// does not refresh them, so after a rebuild they describe the OLD image. Verified
+// live on 7.5.1: rebuilding mosquitto 2.1.1 -> 2.1.2 left environment.VERSION at
+// 2.1.1. From 7.6 this does not happen and the check below is not made
+// (rebuildRefreshesImageConfig, rebuild.go).
 
 type ociRuntime struct {
 	Entrypoint []string
@@ -346,9 +355,21 @@ func splitArgs(s string) ([]string, error) {
 // once however many instances share it.
 
 type registryImage struct {
-	Fingerprint string
+	Fingerprint string // what Incus 7.7 and later derive for it (ociFingerprint)
+	Earlier     string // what Incus before 7.7 derived: an instance or image that server made keeps it through an upgrade
 	Size        int64
 	Digest      string // what the reference names ("sha256:..."), for pinning
+}
+
+// fingerprints are the fingerprints a server may know the image by, the current derivation first.
+func (r registryImage) fingerprints() []string {
+	var out []string
+	for _, f := range []string{r.Fingerprint, r.Earlier} {
+		if f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 type imageEnv struct {
@@ -475,9 +496,9 @@ func (e *imageEnv) checkInstance(server incus.InstanceServer, current *api.Insta
 			}
 			return a.Target, true, nil
 		},
-		registryFP: func(remote, ref string) (string, error) {
+		registryFP: func(remote, ref string) ([]string, error) {
 			img, err := e.registryImage(server, remote, ref)
-			return img.Fingerprint, err
+			return img.fingerprints(), err
 		},
 	})
 }

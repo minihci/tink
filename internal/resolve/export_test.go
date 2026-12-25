@@ -3,6 +3,7 @@ package resolve
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,11 +72,69 @@ func TestOCIRemoteIsFoundFromTheImageDescription(t *testing.T) {
 	}
 }
 
+// A client configuration may point docker-oci at a mirror (#267). An instance made before that, or from another machine, says docker.io in its image's
+// description; one made through the mirror says the mirror's host (Incus writes the name skopeo reports, client/oci_images.go). Both are docker-oci.
+func TestDockerOCIPointedAtAMirrorIsStillFoundForDockerHub(t *testing.T) {
+	env := &imageEnv{conf: &cliconfig.Config{Remotes: map[string]cliconfig.Remote{
+		"docker-oci": {Addrs: []string{"https://mirror.example.org"}, Protocol: "oci"},
+		"ghcr":       {Addrs: []string{"https://ghcr.io"}, Protocol: "oci"},
+	}}}
+	if n, _ := ociRemoteFor(env, "docker.io/louislam/uptime-kuma (OCI)"); n != "docker-oci" {
+		t.Errorf("docker.io with docker-oci as a mirror -> %q, want docker-oci", n)
+	}
+	if n, _ := ociRemoteFor(env, "mirror.example.org/louislam/uptime-kuma (OCI)"); n != "docker-oci" {
+		t.Errorf("the mirror's own host -> %q, want docker-oci", n)
+	}
+	if n, _ := ociRemoteFor(env, "quay.io/x/y (OCI)"); n != "" {
+		t.Errorf("another registry must not become docker-oci, got %q", n)
+	}
+}
+
+func TestExportWorksOutTheImageWhenDockerOCIIsAMirror(t *testing.T) {
+	dir := t.TempDir()
+	conf := "remotes:\n  docker-oci:\n    addr: https://mirror.example.org\n    protocol: oci\n    public: true\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte(conf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INCUS_CONF", dir)
+
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.YAML, "image: docker-oci:louislam/uptime-kuma:2\n") {
+		t.Errorf("the image is docker-oci's, wherever docker-oci points:\n%s", res.YAML)
+	}
+}
+
+// When no remote is configured for the registry an instance was made from, the file says which registry, so the person knows what to add.
+func TestExportSaysWhichRegistryHasNoRemote(t *testing.T) {
+	inst := kumaInstance()
+	inst.Config["image.description"] = "registry.example.org/team/app (OCI)"
+	s := &exportServer{inst: inst, volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.YAML, "no OCI remote is configured for the registry registry.example.org") {
+		t.Errorf("the comment must name the registry that has no remote:\n%s", res.YAML)
+	}
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "registry.example.org") {
+		t.Errorf("the note must name it too: %v", res.Notes)
+	}
+}
+
 // exportServer is a server holding one project, one volume and one instance: what Export reads, and what the plan that checks it reads.
 type exportServer struct {
 	incus.InstanceServer
 	inst   *api.Instance
 	volCfg map[string]string
+}
+
+// every network a NIC names is on the server (networkref.go)
+func (s *exportServer) GetNetwork(name string) (*api.Network, string, error) {
+	return &api.Network{Name: name, Managed: true}, "", nil
 }
 
 func (s *exportServer) UseProject(string) incus.InstanceServer { return s }
@@ -332,8 +391,7 @@ func TestEphemeralIsOnlyForInstances(t *testing.T) {
 }
 
 // What tink wrote on an instance as state is not something a person declared, so an exported stack must not carry it: a stack that declared such a
-// key would be applying a record of what happened on this host as if it were a setting. What a person set under user.tink.* (the role, a leg, an
-// offer, the dns zone) is declaration, and stays. The run command is the one record that is written, as a comment, because it says how the instance
+// key would be applying a record of what happened on this host as if it were a setting. Any other key under user.tink.* is a person's, and stays. The run command is the one record that is written, as a comment, because it says how the instance
 // was made.
 func TestExportWritesNoKeyTinkWroteAsState(t *testing.T) {
 	inst := kumaInstance()
@@ -346,22 +404,17 @@ func TestExportWritesNoKeyTinkWroteAsState(t *testing.T) {
 		helper.MarkerKey + ".remote",            // the remote it reaches the host's API by
 		helper.MarkerKey + ".image",             // the image it runs
 		helper.MarkerKey + ".image-fingerprint", // the fingerprint of that image
-		PublishStampPrefix + "web",              // stamps that export re-expresses or drops
-		DeriveStampPrefix + "proxy-routes",      //
-		SiteKey,                                 //
+		ownership.IntentPrefix + "publish.web",  // a stamp of a feature that has been removed: intent like any other, so dropped
 		ownership.Key,                           //
 		instance.KeyCommand,                     // written to a comment, not to config
 	}
 	for _, k := range state {
 		inst.Config[k] = "x"
 	}
-	inst.Config[PublishStampPrefix+"web"] = `{"offer":"web","allow":["family"]}`
 	facts := map[string]string{
-		RoleKey:                     "ingress",
-		"user.tink.leg.eth0":        "serves",
-		"user.tink.offer.web.port":  "3001",
-		"user.tink.offer.web.proto": "http",
-		"user.tink.dns.zone":        "example.org",
+		"user.tink.note":      "the proxy",
+		"user.tink.note.eth0": "the LAN side",
+		"user.purpose":        "ingress",
 	}
 	for k, v := range facts {
 		inst.Config[k] = v
@@ -406,4 +459,56 @@ func loadExported(t *testing.T, y string) []Resource {
 		t.Fatalf("tink must be able to read what tink export wrote: %v\n%s", err, y)
 	}
 	return rs
+}
+
+// `tink run` writes the file of one app: a stack of its own, named for it, without the project's document (run never makes a project, and a project's
+// config is somebody else's to declare), and under a header that says what the file is.
+func TestExportForAStackOfItsOwn(t *testing.T) {
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true,
+		Stack: "kuma-play", NoProject: true, Header: []string{"Written by a test."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.YAML, "# Written by a test.\nkind: stack\nname: kuma-play\n---\n") {
+		t.Errorf("the file starts with its header and the stack document:\n%s", res.YAML)
+	}
+	if strings.Contains(res.YAML, "kind: project") || strings.Contains(res.YAML, "Exported by `tink export`") {
+		t.Errorf("no project document and not export's header:\n%s", res.YAML)
+	}
+	path := t.TempDir() + "/kuma-play.yaml"
+	if err := writeFile(path, res.YAML); err != nil {
+		t.Fatal(err)
+	}
+	rs, err := LoadFile(path)
+	if err != nil {
+		t.Fatalf("the file must load: %v\n%s", err, res.YAML)
+	}
+	if name, err := StackName(rs); err != nil || name != "kuma-play" {
+		t.Errorf("stack name = %q, %v", name, err)
+	}
+	for _, r := range rs {
+		if (r.Kind == KindInstance || r.Kind == KindStorageVolume) && r.Project != "tink-play" {
+			t.Errorf("%s/%s lost its project: %q", r.Kind, r.Name, r.Project)
+		}
+	}
+	if !res.Verified {
+		t.Errorf("it must plan as no changes: %+v", res.Plans)
+	}
+}
+
+// The values behind the ${secret:NAME} references are handed to the caller by name, so that it can apply the file it has just written without a store.
+// They are in no text the result holds.
+func TestExportHandsBackTheSecretValuesItLeftOut(t *testing.T) {
+	s := &exportServer{inst: kumaInstance(), volCfg: map[string]string{}}
+	res, err := Export(s, ExportOptions{Project: "tink-play", Instances: []string{"kuma-play"}, Offline: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Secrets["kuma-play-db_password"]; got != "hunter2" || len(res.Secrets) != 1 {
+		t.Errorf("Secrets = %v, want the one value under the name the file refers to", res.Secrets)
+	}
+	if strings.Contains(res.YAML+strings.Join(res.Notes, "\n"), "hunter2") {
+		t.Error("the value is in the text")
+	}
 }

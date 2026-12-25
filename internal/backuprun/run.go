@@ -271,8 +271,8 @@ type Orphan struct {
 }
 
 // Undeclared lists the volumes that carry a copy policy but that the stack does not declare: a volume taken out of the
-// YAML keeps the policy `apply` wrote, because tink never removes what it is no longer told about, and a policy that is
-// no longer wanted should not go on silently.
+// YAML is kept (it holds data), and keeps the policy `apply` wrote, and a policy that is no longer wanted should not go
+// on silently.
 //
 // When the stack names itself (kind: stack), `apply` stamped each volume with that name, so the answer is exact: every
 // volume stamped with it that the stack no longer declares, wherever it is. A volume stamped with ANOTHER stack's name is

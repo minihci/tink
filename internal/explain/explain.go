@@ -1,14 +1,14 @@
 // Package explain is what `tink plan explain` prints: the stack as the passes expanded it, and for every value a pass made, which pass made it
-// (#129). A stack is facts, and the passes work out the rest (its defaults, a bridge of its own, the addresses, the ACL rules, the proxy's
-// routes), so what `plan` is about to do is not in the files. This is the place to see it, and the debug and audit view of the derive stage.
+// (#129). The passes fill in what the files leave out (the stack's defaults, the form of an image reference Incus resolves), so what `plan` is
+// about to do is not all in the files. This is the place to see it.
 //
 // Provenance is not recorded by the passes. prepare tells a Recorder what each pass was handed and what it left, and the Recorder compares the two:
 // a field that differs was made by that pass. Nothing is kept in the resources, there is no second copy of any of them in normal use (only a
-// command that traces takes the snapshots), and a new pass is explained without being changed. What the passes know and a comparison cannot (that an
-// address was kept and not chosen, which publishes a rule covers) is in the lines each pass reports, which are shown beside its changes.
+// command that traces takes the snapshots), and a new pass is explained without being changed. What the passes know and a comparison cannot is
+// in the lines each pass reports, which are shown beside its changes.
 //
 // Nothing secret is printed. The secrets pass is summarised by a count; a value whose key looks like a secret, or was expanded from one, is shown as
-// hidden, and a file's content is never printed whole: only the region a derive filled in.
+// hidden, and a file's content is never printed: only its size.
 package explain
 
 import (
@@ -34,8 +34,6 @@ type Resource struct {
 	ID      string // kind/name, with the project when it has one
 	Added   bool   // the pass made the resource
 	Changes []Change
-	// Region is what a derive filled into a file, so that a person can read it: the lines between its markers. Empty for anything else.
-	Region string
 }
 
 // A Pass is what one pass did: the lines it reported, and the resources it made or changed.
@@ -92,13 +90,11 @@ func (r *Recorder) Empty() bool {
 type snapshot struct {
 	fields map[string]string
 	ids    []string
-	secret map[string]bool   // by "ID|config.key": expanded from a secret
-	derive map[string]string // by ID: the rendering a file derives, "" for any other
-	region map[string]string // by ID: the region of a derived file
+	secret map[string]bool // by "ID|config.key": expanded from a secret
 }
 
 func take(resources []resolve.Resource) snapshot {
-	s := snapshot{fields: map[string]string{}, secret: map[string]bool{}, derive: map[string]string{}, region: map[string]string{}}
+	s := snapshot{fields: map[string]string{}, secret: map[string]bool{}}
 	for _, r := range resources {
 		id := idOf(r)
 		s.ids = append(s.ids, id)
@@ -112,13 +108,6 @@ func take(resources []resolve.Resource) snapshot {
 		}
 		for k := range r.SecretKeys {
 			s.secret[id+"|config."+k] = true
-		}
-		s.derive[id] = r.Derive
-		if r.Derive != "" {
-			s.region[id] = resolve.DerivedRegion(r.Content)
-			if r.Derive == resolve.DeriveMesh {
-				s.region[id] = strings.TrimRight(r.Content, "\n") // the whole file is the rendering
-			}
 		}
 		flatten(id, "", m, s.fields)
 	}
@@ -206,11 +195,6 @@ func diff(before, after snapshot) []Resource {
 			c.Old, c.New = show(after, id, path, c.Old), show(after, id, path, c.New)
 			res.Changes = append(res.Changes, c)
 		}
-		for _, c := range res.Changes {
-			if c.Path == "content" && after.derive[id] != "" {
-				res.Region = after.region[id]
-			}
-		}
 		if res.Added || len(res.Changes) > 0 {
 			out = append(out, res)
 		}
@@ -229,7 +213,7 @@ func skip(path string) bool {
 	return false
 }
 
-// show is the text to print for a value: hidden when it is a secret, a summary or the derived region for a file's content, and as it is otherwise.
+// show is the text to print for a value: hidden when it is a secret, a size for a file's content, and as it is otherwise.
 func show(s snapshot, id, path, value string) string {
 	if value == "" {
 		return ""
@@ -241,9 +225,6 @@ func show(s snapshot, id, path, value string) string {
 		return secrets.HiddenValue
 	}
 	if path == "content" {
-		if s.derive[id] != "" {
-			return "(the " + s.derive[id] + " region, below)"
-		}
 		return fmt.Sprintf("(%d bytes)", len(value))
 	}
 	return value
@@ -257,7 +238,7 @@ func (r *Recorder) Render(stack string) string {
 		title = "stack " + stack
 	}
 	if r.Empty() {
-		fmt.Fprintf(&b, "%s: nothing was derived; it plans as it is written.\n", title)
+		fmt.Fprintf(&b, "%s: no pass changed anything; it plans as it is written.\n", title)
 		return b.String()
 	}
 	fmt.Fprintf(&b, "%s, as the passes expanded it. Each pass lists the lines it reported and what it made (+) or changed (~).\n", title)
@@ -277,13 +258,6 @@ func (r *Recorder) Render(stack string) string {
 			fmt.Fprintf(&b, "  %s %s\n", mark, res.ID)
 			for _, c := range res.Changes {
 				switch {
-				case c.Path == "content" && strings.HasPrefix(c.New, "(the "):
-					fmt.Fprintf(&b, "      content: %s\n", c.New)
-					for _, l := range strings.Split(res.Region, "\n") {
-						if l != "" {
-							fmt.Fprintf(&b, "        | %s\n", l)
-						}
-					}
 				case c.Old != "":
 					fmt.Fprintf(&b, "      %s: %s -> %s\n", c.Path, c.Old, c.New)
 				default:
@@ -295,7 +269,7 @@ func (r *Recorder) Render(stack string) string {
 	return b.String()
 }
 
-// snake turns a Go field name into the key a stack file writes it as: DeriveIngress is derive_ingress, OnImageChange is on_image_change, VM is vm.
+// snake turns a Go field name into the key a stack file writes it as: DependsOn is depends_on, VM is vm.
 func snake(name string) string {
 	var b strings.Builder
 	for i, r := range name {

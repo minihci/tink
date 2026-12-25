@@ -22,7 +22,7 @@ import (
 
 // Guard 3 of #205 (the corpus through both doors). For an app whose upstream page gives both a `docker run` line and a compose file, the line
 // goes through tink run's own flags and dockerrun.Build, the compose file goes through the importer, and the two must give the same instance config and
-// devices. What differs is the site's half (project, network, profiles), which neither side states, and the command line tink run records.
+// devices. What differs is the server's half (project, network, profiles), which neither side states, and the command line tink run records.
 //
 // The line is hand-transcribed into internal/compose/testdata/APP/run.txt, beside the compose file. Where upstream's two forms disagree, run.txt
 // says what the compose file says and a comment names the difference, so the disagreement is upstream's and is on record. An app with a compose

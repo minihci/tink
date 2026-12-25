@@ -75,6 +75,9 @@ func (s *fileFake) GetInstanceFile(instance, p string) (io.ReadCloser, *incus.In
 
 func (s *fileFake) UpdateInstanceState(name string, put api.InstanceStatePut, _ string) (incus.Operation, error) {
 	s.log = append(s.log, put.Action+" "+name)
+	if s.inst != nil && (put.Action == "start" || put.Action == "restart") {
+		s.inst.Status = "Running" // a start is checked a moment later (started.go)
+	}
 	return waitOp{}, nil
 }
 

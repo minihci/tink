@@ -17,6 +17,7 @@ import (
 
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/instance"
+	"github.com/minihci/tink/internal/ownership"
 	"github.com/minihci/tink/internal/secrets"
 )
 
@@ -58,6 +59,11 @@ type Options struct {
 
 	DryRun bool
 
+	// Stack, when set, makes what this run creates a stack of that name: the instance, and each managed volume it has to create, carry the stack's two
+	// ownership stamps from their creation request on (ownedBy). The caller sets it when it will write the stack's file (cmd/tink/runfile.go); empty
+	// makes an instance that belongs to no stack.
+	Stack string
+
 	// Out, when set, gets each action line as it happens (the first pull of an image can take a minute, and a silent minute reads as a
 	// hang). The lines are still collected in Result.Actions.
 	Out io.Writer
@@ -78,11 +84,12 @@ func DefaultOptions() Options {
 }
 
 // Result reports what Build produced and, unless DryRun, what Run
-// actually did -- one line per action, matching tink deploy's existing
-// --dry-run convention.
+// actually did -- one line per action.
 type Result struct {
 	Spec    *instance.Spec
 	Actions []string
+	// Created says the instance was created: a run that fails after that leaves something on the server to look at, and one that fails before it does not.
+	Created bool
 }
 
 // Run builds a Spec from opts and applies it: creates the instance
@@ -98,6 +105,11 @@ func Run(opts Options) (*Result, error) {
 		return &Result{}, err
 	}
 
+	renamed, err := nameVolumesForStack(spec, opts.Stack)
+	if err != nil {
+		return &Result{}, err
+	}
+
 	result := &Result{Spec: spec}
 	note := func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
@@ -109,6 +121,12 @@ func Run(opts Options) (*Result, error) {
 
 	for _, n := range spec.Notes {
 		note("note: %s", n)
+	}
+	// Said once the name is known to be usable: at once in a dry run, and after the server was asked in a real one (a refusal is the only word then).
+	sayRenamed := func() {
+		for _, r := range renamed {
+			note("note: the volume is named %s, not %s: %s is the instance's name, and the names in a stack file are unique across kinds, so the file this run writes could not hold both (--no-file keeps the name as given and writes no file)", r.To, r.From, r.From)
+		}
 	}
 	if incusapi.IsRemote() {
 		var paths []string
@@ -140,6 +158,10 @@ func Run(opts Options) (*Result, error) {
 		kind := "container"
 		if spec.VM {
 			kind = "virtual machine"
+		}
+		sayRenamed()
+		for _, r := range renamed {
+			note("would refuse the run if a volume %s/%s or %s/%s exists already", r.Pool, r.From, r.Pool, r.To)
 		}
 		note("would create %s (%s) from %s in project %s (not started yet%s)", spec.Name, kind, spec.Image, project, ephemeral)
 		for _, p := range spec.Profiles {
@@ -183,6 +205,10 @@ func Run(opts Options) (*Result, error) {
 			return result, fmt.Errorf("project %q does not exist: tink run does not create projects (they carry choices of their own). Create it first, for example `incus project create %s -c features.profiles=false` to share the default profile", opts.Project, opts.Project)
 		}
 	}
+	if err := checkRenamedVolumes(scoped, renamed); err != nil {
+		return result, err
+	}
+	sayRenamed()
 	q, err := instance.Qualify(scoped, spec.Image)
 	if err != nil {
 		return result, err
@@ -211,10 +237,12 @@ func Run(opts Options) (*Result, error) {
 		note("warning: %s", warning)
 	}
 
+	ownedBy(spec, opts.Stack, opts.Project)
 	note("creating %s from %s (a first pull of the image can take a minute)", spec.Name, spec.Image)
 	if err := instance.Create(server, spec, opts.Project); err != nil {
 		return result, err
 	}
+	result.Created = true
 	note("created %s", spec.Name)
 
 	server = scoped
@@ -240,6 +268,84 @@ func Run(opts Options) (*Result, error) {
 	}
 
 	return result, nil
+}
+
+// ownedBy makes what spec creates the stack's own: the instance's creation request and that of each volume the run has to create carry the two stamps,
+// with the address a document of the stack's file has for it (ownership.Address), so that a plan of that file classifies them as its own. A volume
+// that exists already is not touched, so it is not claimed. An empty stack stamps nothing.
+func ownedBy(spec *instance.Spec, stack, project string) {
+	if stack == "" {
+		return
+	}
+	spec.CreateConfig = ownership.With(spec.CreateConfig, stack, ownership.Address(ownership.KindInstance, project, "", spec.Name))
+	spec.VolumeStamps = func(pool, name string) map[string]string {
+		return ownership.With(nil, stack, ownership.Address(ownership.KindStorageVolume, project, pool, name))
+	}
+}
+
+// renamedVolume is a managed volume that a run named after its instance, and the name the run gives it instead.
+type renamedVolume struct {
+	Pool, From, To string
+	Path           string // where the first mount of it is, for the line to write instead
+}
+
+// nameVolumesForStack gives a managed volume that has the instance's name the name NAME-data, when the run makes a stack. A stack's names are unique
+// across kinds (the resolver finds a dependency by name alone), so the file of such a run would not load; and the line that does it is the one
+// Docker's own examples give (-v app:/data --name app). It changes the devices of spec and returns what it renamed, for the output and for
+// checkRenamedVolumes. It refuses, before anything is made, when another mount of the same run already uses NAME-data: the two would become one
+// volume. Without a stack there is no file and nothing is renamed.
+func nameVolumesForStack(spec *instance.Spec, stack string) ([]renamedVolume, error) {
+	if stack == "" {
+		return nil, nil
+	}
+	to := spec.Name + "-data"
+	var clashing []string
+	for _, name := range sortedDeviceNames(spec.Devices) {
+		if dev := spec.Devices[name]; dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == spec.Name {
+			clashing = append(clashing, name)
+		}
+	}
+	if len(clashing) == 0 {
+		return nil, nil
+	}
+	for _, name := range sortedDeviceNames(spec.Devices) {
+		if dev := spec.Devices[name]; dev["type"] == "disk" && dev["pool"] != "" && dev["source"] == to {
+			return nil, fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but another mount of this run (%s) uses a volume of that name already, and the two would become one. Nothing was made. Give the volume a name of its own (-v NAME:%s), or pass --no-file to make the instance without a file", spec.Name, to, dev["path"], spec.Devices[clashing[0]]["path"])
+		}
+	}
+	var out []renamedVolume
+	seen := map[string]bool{}
+	for _, name := range clashing {
+		dev := spec.Devices[name]
+		if !seen[dev["pool"]] {
+			seen[dev["pool"]] = true
+			out = append(out, renamedVolume{Pool: dev["pool"], From: spec.Name, To: to, Path: dev["path"]})
+		}
+		dev["source"] = to
+	}
+	return out, nil
+}
+
+// checkRenamedVolumes refuses the new name when a volume of either name exists already, before anything is made. With the old name, the person may
+// mean that volume, and the run would leave its data behind in favour of an empty one. With the new name, the run would mount whatever that volume
+// holds. In neither case can the run know, so it says which volume it found and what to write.
+func checkRenamedVolumes(server incus.InstanceServer, renamed []renamedVolume) error {
+	for _, r := range renamed {
+		for _, name := range []string{r.From, r.To} {
+			_, _, found, err := incusapi.LookupVolume(server, r.Pool, "custom", name)
+			if err != nil {
+				return fmt.Errorf("reading volume %s/%s: %w", r.Pool, name, err)
+			}
+			if !found {
+				continue
+			}
+			if name == r.From {
+				return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but a volume %s/%s exists already, and the run would leave it and what it holds behind. Nothing was made. To use that volume, pass --no-file (the instance is made without a file); to start with an empty one, name it yourself (-v NAME:%s)", r.From, r.To, r.Pool, r.From, r.Path)
+			}
+			return fmt.Errorf("the volume %s has the name of the instance, and the names in a stack file are unique across kinds, so this run would name it %s; but a volume %s/%s exists already, and the run would mount it with whatever it holds. Nothing was made. To use that volume, name it (-v %s:%s); otherwise give the volume another name, or pass --no-file", r.From, r.To, r.Pool, r.To, r.To, r.Path)
+		}
+	}
+	return nil
 }
 
 // hasNIC reports whether devices holds a network device.

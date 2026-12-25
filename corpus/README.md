@@ -4,9 +4,9 @@ Thirty-five projects' own install instructions, copied as published, one directo
 input to tink, before any tink stack exists for it: the docker run line or compose file a person finds in the project's
 README or docs. Retrieved from the URL on each page: the first 21 on 2026-10-21, and the thirteen Home Assistant companions on 2026-10-23, and Linkwarden at the end of the table on 2026-10-27.
 
-**Why it exists.** tink's job is to take that kind of description and turn it into a running, wired-up service on an Incus
-host. Progress is measured here: how many of these apps tink can bring up from a stack, and what each one that fails needs
-that tink does not yet have. See [the roadmap](../docs/roadmap.md) for the "demand gate" this implements.
+**Why it exists.** tink's job is to take that kind of description and turn it into a running app on an Incus server, and to
+keep it the way it was declared. Progress is measured here: how many of these apps tink can bring up from a stack, and what
+each one that fails needs that tink does not yet have.
 
 **What it is not.** These are not tink stacks, and nothing here is tested. The snippets stay under their projects'
 licences and are quoted as test inputs. Where a page contained a template placeholder it is resolved and noted.
@@ -62,20 +62,15 @@ The pages above are install instructions. For Home Assistant, whose value is the
 [home-assistant/integrations.md](home-assistant/integrations.md) and its script rank the integrations by use and say how each finds its devices and
 what it needs. Its results are dated snapshots on the tracking issue (#201), not files here.
 
-## What the apps ask of the shared services
+## Stacks
 
-[platform.md](platform.md) tags each app with what it asks of the proxy, names, sign-on and backup (WebSockets, trusting the
-proxy, apps that cannot follow a sign-on redirect, the database kind) and gives every volume a backup class. It is mostly
-general knowledge of the apps and is marked as such: check it before relying on it.
-
-## The herd test
-
-[herd.md](herd.md) defines the measuring stick: the corpus applied to a shared site (proxy, names, sign-on, backup), one project and
-one bridge per stack first, and what it takes for a stack to pass. [site/](site/README.md) is that site as a fixture, with the first stack on it.
+[stacks/](stacks/README.md) holds ten stacks made from these pages: what `tink compose import` writes for the page's compose file, plus the lines a
+compose file does not say (a project, a bridge and its ACL, a backup answer). They are the fixtures the live checks apply, and a test
+loads every one.
 
 ## Status
 
 [status.md](status.md) runs each app's own line on a local Incus server and says, shape by shape, what tink does. Today 14
-of 21 answer on their published port; none is wired (name, proxy route, sign-on, backup) yet. Of the seven added on 2026-10-23, six answer on a
+of 21 answer on their published port. Of the seven added on 2026-10-23, six answer on a
 bridge (two only once `--user` is given), one needs hardware, and one of seven compose examples imports. Of the six added by #212, four answer (Piper and Whisper only once the
 image's entrypoint is written out), two need hardware, and one of two compose examples imports.

@@ -42,7 +42,7 @@ body:
       label: The capability gate
       description: A new capability ships only with all of these. Tick what the proposal already says; leave the rest as open questions in the proposal.
       options:
-        - label: An engine-neutral declaration on the app or the site
+        - label: An engine-neutral declaration on the app
         - label: A default engine behind a role
         - label: A plan-time check
         - label: It fits the three extension points (a kind, a pass, a check)

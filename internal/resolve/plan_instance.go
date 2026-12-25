@@ -19,7 +19,7 @@ import (
 // two cannot disagree about what they saw.
 type PlanOptions struct {
 	// Offline skips every registry lookup. Images that then cannot be verified
-	// are handled per on_image_change policy (see decideInstance).
+	// are handled per update policy (see decideInstance).
 	Offline bool
 
 	env *imageEnv
@@ -52,6 +52,13 @@ type PlanOptions struct {
 	// when the stack does not declare it (networkacl.go). Set with targets, from the full stack, because an ACL and what names it land in
 	// different levels.
 	acls map[string]bool
+	// networks are the names of the WHOLE stack's network resources, for the same reason: a NIC on a network the stack does not declare is checked
+	// against the server (networkref.go).
+	networks map[string]bool
+	// progress, when set, is handed every line of an apply as it is known (WithProgress, apply_run.go); tick is how often a slow step says it is
+	// still going (zero: defaultTick; a test uses a short one).
+	progress func(line string)
+	tick     time.Duration
 	// extras: also report, for each instance that exists, what it carries that the stack does not declare (see Extras). Set by WithExtras.
 	extras bool
 	// projectNotes are warnings about resources that name no project in a stack where others do (see mixedProjectNotes), by resource
@@ -76,6 +83,7 @@ func (o PlanOptions) ForResources(resources []Resource) PlanOptions {
 	o.targets = backupTargets(resources)
 	o.profiles = declaredProfiles(resources)
 	o.acls = declaredACLs(resources)
+	o.networks = declaredNetworks(resources)
 	o.stack, _ = StackName(resources) // more than one is reported by Levels
 	o.projectNotes = mixedProjectNotes(resources)
 	o.firstStart = firstStartFiles(resources)
@@ -102,6 +110,9 @@ func (o PlanOptions) withTargets(resources []Resource) PlanOptions {
 	}
 	if o.acls == nil {
 		o.acls = declaredACLs(resources)
+	}
+	if o.networks == nil {
+		o.networks = declaredNetworks(resources)
 	}
 	if o.firstStart == nil {
 		o.firstStart = firstStartFiles(resources)
@@ -172,14 +183,14 @@ func NewPlanOptions(offline bool) PlanOptions {
 }
 
 func (r Resource) onImageChangePolicy() string {
-	if r.OnImageChange == "" {
-		return OnImageChangeReport
+	if r.Update == "" {
+		return UpdateReport
 	}
-	return r.OnImageChange
+	return r.Update
 }
 
 // planInstance reports config/device drift and image drift, and decides what
-// apply may do about each according to the instance's on_image_change policy.
+// apply may do about each according to the instance's update policy.
 func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (PlannedResource, error) {
 	current, _, found, err := incusapi.LookupInstance(server, r.Name)
 	if err != nil {
@@ -189,7 +200,7 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 		return PlannedResource{Resource: r, Action: ActionCreate, Findings: firstStartNotes(server, r, opts)}, nil
 	}
 	changes := diffConfig(current.Config, r.Config, r.SecretKeys)
-	// The stamps of kind: publish are the one owned prefix: a live stamp the stack no longer derives is removed, not left (publishstamp.go).
+	// The intent prefix is owned: a live key under it that the stack no longer derives is removed, not left (ownedkeys.go).
 	if stale := staleOwnedChanges(current.Config, r.Config); len(stale) > 0 {
 		changes = append(changes, stale...)
 		sort.Strings(changes)
@@ -203,10 +214,13 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 	if r.Ephemeral && !current.Ephemeral {
 		changes = append(changes, "ephemeral: false -> true")
 	}
-	// A stack declares its instances running (there is no field to declare one stopped), so one that exists and is Stopped is a start to plan. It is
-	// what a create that failed between the instance existing and its first successful start leaves. Only Stopped counts: the other statuses are
-	// not something a start fixes.
-	if current.Status == "Stopped" {
+	// A stack declares its instances running unless one says `state: stopped` (runstate.go), so one that exists and is Stopped is a start to plan. It
+	// is what a create that failed between the instance existing and its first successful start leaves, and what a person's `incus stop` leaves. Only
+	// Stopped counts: the other statuses are not something a start fixes. One that is declared stopped and runs is a stop to plan.
+	switch {
+	case r.declaredStopped() && current.Status == "Running":
+		changes = append(changes, "state: Running -> Stopped (stop)")
+	case !r.declaredStopped() && current.Status == "Stopped":
 		changes = append(changes, "state: Stopped -> Running (start)")
 	}
 
@@ -217,10 +231,13 @@ func planInstance(server incus.InstanceServer, r Resource, opts PlanOptions) (Pl
 	chk := env.checkInstance(server, current, r)
 
 	var pre preflight
-	if r.onImageChangePolicy() == OnImageChangeRebuild && len(chk.Drift) > 0 && len(chk.Unverified) == 0 {
+	if r.onImageChangePolicy() == UpdateRebuild && len(chk.Drift) > 0 && len(chk.Unverified) == 0 {
 		pre = rebuildPreflight(server, current, r, env)
 	}
 	p := observed(decideInstance(r, changes, chk, pre, missingProfileBlockers(current, r)...), current.Config)
+	if !r.declaredStopped() && current.Status == "Stopped" {
+		p.Findings = append(p.Findings, stoppedNote(server, r.Name, current.Config)...)
+	}
 	if opts.extras {
 		ex := instanceExtras(server, env, current, r, opts.Offline)
 		st, _ := staleFor(r, opts.stack, applied.State{Config: current.Config, Devices: current.Devices})
@@ -277,19 +294,19 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 	}
 
 	// Drift is the first thing a plan prints about an instance after its changes, and the printer takes it out of the findings by its reason, so where it
-	// is raised among them does not matter. Under on_image_change: ignore it is reported once, as a warning that says it is ignored, and not as drift.
+	// is raised among them does not matter. Under update: ignore it is reported once, as a warning that says it is ignored, and not as drift.
 	switch r.onImageChangePolicy() {
-	case OnImageChangeIgnore:
+	case UpdateIgnore:
 		for _, d := range chk.Drift {
-			p.Findings = append(p.Findings, finding.Warnf(reasonImageDriftIgnored, "", "%s -- ignored (on_image_change: ignore)", d))
+			p.Findings = append(p.Findings, finding.Warnf(reasonImageDriftIgnored, "", "%s -- ignored (update: ignore)", d))
 		}
 		unverified()
 
-	case OnImageChangeRebuild:
+	case UpdateRebuild:
 		drift()
 		switch {
 		case len(chk.Unverified) > 0:
-			head := finding.Errorf(reasonRebuildUnverified, "", "on_image_change: rebuild will not act on an image it cannot verify")
+			head := finding.Errorf(reasonRebuildUnverified, "", "update: rebuild will not act on an image it cannot verify")
 			fs := []finding.Finding{head}
 			for _, u := range chk.Unverified {
 				fs = append(fs, finding.Errorf(reasonImageUnverified, "", "%s", u))
@@ -305,7 +322,7 @@ func decideInstance(r Resource, changes []string, chk imageCheck, pre preflight,
 	default: // report
 		drift()
 		if len(chk.Drift) > 0 {
-			block(finding.Errorf(reasonImageDriftBlocks, "", "image drift with on_image_change: report -- nothing on this instance is changed (set on_image_change: ignore to accept it, or on_image_change: rebuild to converge it)"))
+			block(finding.Errorf(reasonImageDriftBlocks, "", "image drift with update: report -- nothing on this instance is changed (set update: ignore to accept it, or update: rebuild to converge it)"))
 		}
 		unverified()
 	}

@@ -1,4 +1,4 @@
-note: top-level networks is not made: the stack's apps share the one bridge tink derives (network: own). Only `internal: true` is read, and it becomes the stack's egress
+note: top-level networks is not made: the instances join the network of the profile they use. Declare a kind: network (and a kind: network-acl) and give the instances a NIC on it if the app needs a bridge of its own
 note: service server: ./forgejo was a path relative to the compose file; it is now the managed volume server-forgejo. Write it as a bind mount to keep it a directory you can see
 note: service server: container_name is ignored: the instance is named for the service, which is the name siblings use
-note: service server: networks is ignored: the stack's apps share the one bridge tink derives (network: own). Only `internal: true` on a network is read
+note: service server: networks is ignored: the instance joins the network of the profile it uses

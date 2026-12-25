@@ -1,7 +1,7 @@
 package helper
 
 // The reasons of the findings that judge a helper (Report.Findings). A reason is a fixed phrase that names the kind of problem: it is written once, here,
-// it never contains a name, a count or an error text, and it is the key a test, a notification or a status line can group by and send outside the site.
+// it never contains a name, a count or an error text, and it is the key a test, a notification or a status line can group by and send outside the server.
 // The detail of a finding is what says it in words for a person, and may name volumes, files and the like.
 //
 // Two findings that mean the same thing share a reason; a reason is not made per call site. A reason that comes from Evaluate (what needs the server) is
@@ -28,16 +28,14 @@ const (
 	ReasonVolumeSkipped = "a volume is skipped"
 	// ReasonCopyFailing is a copy that has failed since its last success.
 	ReasonCopyFailing = "a copy is failing"
-	// ReasonDerivedBlocked and ReasonDerivedFailing are a derived file the daemon keeps and cannot; ReasonDNSBlocked and ReasonDNSFailing the dns
-	// records; ReasonReconcileBlocked and ReasonReconcileFailing any other thing it keeps.
-	ReasonDerivedBlocked   = "a derived file is blocked"
-	ReasonDerivedFailing   = "a derived file is failing"
-	ReasonDNSBlocked       = "the dns records are blocked"
-	ReasonDNSFailing       = "the dns records are failing"
+	// ReasonReconcileBlocked and ReasonReconcileFailing are a thing the daemon keeps and cannot.
 	ReasonReconcileBlocked = "a reconcile is blocked"
 	ReasonReconcileFailing = "a reconcile is failing"
 	// ReasonJobFailed is a last job that failed.
 	ReasonJobFailed = "a job failed"
 	// ReasonDraining is a helper that is not starting new work.
 	ReasonDraining = "the helper is draining"
+	// ReasonAlertsNotGettingOut is a daemon that has a message it cannot deliver, a heartbeat address that does not answer, or an alerts file it cannot use:
+	// whoever relies on being told would not be.
+	ReasonAlertsNotGettingOut = "alerts are not getting out"
 )

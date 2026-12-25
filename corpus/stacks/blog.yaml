@@ -1,0 +1,88 @@
+# The stack "blog": WordPress with MySQL. "blog" and "shop" are the same compose file twice, so each has an instance called `db`; each
+# stack has a project and a bridge of its own, so both run on one server. Imported from the project's compose file with
+# `tink compose import`; the lines marked "server:" were written by hand, because a compose file does not say them: the project, the
+# bridge and its ACL, the NIC on it, and the backup answer.
+kind: stack
+name: blog
+project: corpus-blog                      # server: a project of its own
+---
+kind: project                             # server
+name: corpus-blog
+config:
+  features.profiles: "false"
+---
+# server: the ACL on the stack's bridge. Nothing outside the bridge may open a connection to its apps (the app is reached through the
+# proxy device on its instance, which is not traffic on the bridge), and the apps may not open one to the outside. Incus lets DHCP and
+# DNS to the bridge itself through whatever an ACL says, so a name still resolves.
+kind: network-acl
+name: blog-acl
+description: the blog stack's apps talk to each other and to nobody else
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own, so that `db` here is not `db` in the shop stack
+name: blog0
+description: the blog stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: blog-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume
+name: db-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: wordpress-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: wordpress
+image: wordpress
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.WORDPRESS_DB_HOST: db
+  environment.WORDPRESS_DB_NAME: exampledb
+  environment.WORDPRESS_DB_PASSWORD: examplepass
+  environment.WORDPRESS_DB_USER: exampleuser
+devices:
+  eth0: {type: nic, name: eth0, network: blog0}          # server: on the stack's bridge instead of the default profile's
+  proxy0:
+    type: proxy
+    connect: tcp:127.0.0.1:80
+    listen: tcp:127.0.0.1:8080            # server: the compose file says 8080 on every address; the loopback address only here
+  volume0:
+    type: disk
+    path: /var/www/html
+    pool: default
+    source: wordpress-data
+---
+kind: instance
+name: db
+image: mysql:8.0
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.MYSQL_DATABASE: exampledb
+  environment.MYSQL_PASSWORD: examplepass
+  environment.MYSQL_RANDOM_ROOT_PASSWORD: "1"
+  environment.MYSQL_USER: exampleuser
+devices:
+  eth0: {type: nic, name: eth0, network: blog0}          # server
+  volume0:
+    type: disk
+    path: /var/lib/mysql
+    pool: default
+    source: db-data

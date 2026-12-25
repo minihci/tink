@@ -1,0 +1,83 @@
+# The stack "shop": WordPress with MySQL, the same compose file as "blog" (see there for what each hand-written line is for). Imported
+# from the project's compose file with `tink compose import`; the lines marked "server:" were written by hand.
+kind: stack
+name: shop
+project: corpus-shop                      # server: a project of its own
+---
+kind: project                             # server
+name: corpus-shop
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: shop-acl
+description: the shop stack's apps talk to each other and to nobody else
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: shop0
+description: the shop stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: shop-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume
+name: db-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: storage-volume
+name: wordpress-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: wordpress
+image: wordpress
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.WORDPRESS_DB_HOST: db
+  environment.WORDPRESS_DB_NAME: exampledb
+  environment.WORDPRESS_DB_PASSWORD: examplepass
+  environment.WORDPRESS_DB_USER: exampleuser
+devices:
+  eth0: {type: nic, name: eth0, network: shop0}          # server: on the stack's bridge instead of the default profile's
+  proxy0:
+    type: proxy
+    connect: tcp:127.0.0.1:80
+    listen: tcp:127.0.0.1:8081            # server: the compose file says 8080, which the blog stack has; the loopback address only
+  volume0:
+    type: disk
+    path: /var/www/html
+    pool: default
+    source: wordpress-data
+---
+kind: instance
+name: db
+image: mysql:8.0
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.MYSQL_DATABASE: exampledb
+  environment.MYSQL_PASSWORD: examplepass
+  environment.MYSQL_RANDOM_ROOT_PASSWORD: "1"
+  environment.MYSQL_USER: exampleuser
+devices:
+  eth0: {type: nic, name: eth0, network: shop0}          # server
+  volume0:
+    type: disk
+    path: /var/lib/mysql
+    pool: default
+    source: db-data

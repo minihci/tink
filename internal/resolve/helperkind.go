@@ -15,7 +15,7 @@ import (
 )
 
 // A kind: helper resource declares the DAEMON HELPER: the Incus instance that runs `tink daemon run` (the backup scheduler and executor, and the reconcile
-// work that follows), which keeps the site matching its declarations between the times someone runs `plan apply` (docs/helper.md, "What the helper is for").
+// work that follows), which keeps the server matching its declarations between the times someone runs `plan apply` (docs/helper.md, "What the helper is for").
 //
 //	kind: helper
 //	name: helper                 # the helper's instance name (helper.DefaultName)
@@ -35,11 +35,11 @@ import (
 //   - It INSTALLS one when there is none, exactly as `tink helper install` does (it mints a single-use trust token with the certificate of whoever runs the apply
 //     and enrols the helper with a certificate of its own). That is the point of declaring it: a platform stack brings up its own controller.
 //   - It does not install over an instance of the same name that is not a helper: that is BLOCKED.
-//   - It never deletes a helper. Like every kind here, removal is `tink helper remove`.
+//   - It does not remove a helper: that is `tink helper remove`, which also takes back its certificate.
 //
 // The certificate it enrols is another matter: plan says whether it is narrowed, and `authz: narrow` asks for it (helperauthz.go).
 //
-// Not here: a version policy (an `on_version_change: report | upgrade`, like `on_image_change`), adding remotes (they need a token from the other server,
+// Not here: a version policy (an `on_version_change: report | upgrade`, like `update`), adding remotes (they need a token from the other server,
 // which is the user's to give), and the ingress half.
 
 var helperInstanceName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)

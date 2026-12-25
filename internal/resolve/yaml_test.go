@@ -59,12 +59,12 @@ func TestLoadFiles_DefaultsToTinkYAMLWhenNoPathsGiven(t *testing.T) {
 	}
 }
 
-func TestLoadFile_SourcePathResolvedRelativeToYAMLDir(t *testing.T) {
+func TestLoadFile_FromResolvedRelativeToYAMLDir(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "Caddyfile"), []byte("example content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	stack := "kind: file\nname: f\ninstance: caddy\npath: /etc/caddy/Caddyfile\nsource_path: Caddyfile\n"
+	stack := "kind: file\nname: f\ninstance: caddy\npath: /etc/caddy/Caddyfile\nfrom: Caddyfile\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -333,9 +333,9 @@ func TestLoadFile_ExecCheckAndTriggersMutuallyExclusive(t *testing.T) {
 	}
 }
 
-func TestLoadFile_ParsesExecAgentTimeout(t *testing.T) {
+func TestLoadFile_ParsesExecWait(t *testing.T) {
 	dir := t.TempDir()
-	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nagent_timeout: 45s\n"
+	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nwait: 45s\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -344,12 +344,12 @@ func TestLoadFile_ParsesExecAgentTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFile() error = %v", err)
 	}
-	if len(resources) != 1 || resources[0].AgentTimeout != 45*time.Second {
-		t.Errorf("LoadFile() = %+v, want AgentTimeout 45s", resources)
+	if len(resources) != 1 || resources[0].Wait != 45*time.Second {
+		t.Errorf("LoadFile() = %+v, want Wait 45s", resources)
 	}
 }
 
-func TestLoadFile_ExecAgentTimeoutDefaultsZero(t *testing.T) {
+func TestLoadFile_ExecWaitDefaultsZero(t *testing.T) {
 	dir := t.TempDir()
 	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
@@ -360,52 +360,52 @@ func TestLoadFile_ExecAgentTimeoutDefaultsZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadFile() error = %v", err)
 	}
-	if len(resources) != 1 || resources[0].AgentTimeout != 0 {
-		t.Errorf("LoadFile() = %+v, want AgentTimeout 0 (use the default)", resources)
+	if len(resources) != 1 || resources[0].Wait != 0 {
+		t.Errorf("LoadFile() = %+v, want Wait 0 (use the default)", resources)
 	}
 }
 
-func TestLoadFile_ExecAgentTimeoutInvalidDuration(t *testing.T) {
+func TestLoadFile_ExecWaitInvalidDuration(t *testing.T) {
 	dir := t.TempDir()
-	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nagent_timeout: not-a-duration\n"
+	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nwait: not-a-duration\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFile(filepath.Join(dir, "stack.yaml")); err == nil {
-		t.Error("expected an error for an unparseable agent_timeout")
+		t.Error("expected an error for an unparseable wait")
 	}
 }
 
-func TestLoadFile_ExecAgentTimeoutRejectsNegative(t *testing.T) {
+func TestLoadFile_ExecWaitRejectsNegative(t *testing.T) {
 	dir := t.TempDir()
-	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nagent_timeout: -5s\n"
+	stack := "kind: exec\nname: x\ninstance: caddy\ncheck: [true]\ncommand: [true]\nwait: -5s\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFile(filepath.Join(dir, "stack.yaml")); err == nil {
-		t.Error("expected an error for a negative agent_timeout, not a silent fallback to the default")
+		t.Error("expected an error for a negative wait, not a silent fallback to the default")
 	}
 }
 
-func TestLoadFile_AgentTimeoutIsExecOnly(t *testing.T) {
+func TestLoadFile_WaitIsExecOnly(t *testing.T) {
 	dir := t.TempDir()
-	stack := "kind: project\nname: x\nagent_timeout: 45s\n"
+	stack := "kind: project\nname: x\nwait: 45s\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFile(filepath.Join(dir, "stack.yaml")); err == nil {
-		t.Error("expected an error when a non-exec resource sets agent_timeout")
+		t.Error("expected an error when a non-exec resource sets wait")
 	}
 }
 
-func TestLoadFile_ContentAndSourcePathMutuallyExclusive(t *testing.T) {
+func TestLoadFile_ContentAndFromMutuallyExclusive(t *testing.T) {
 	dir := t.TempDir()
-	stack := "kind: file\nname: f\ninstance: caddy\npath: /x\nsource_path: whatever\ncontent: inline\n"
+	stack := "kind: file\nname: f\ninstance: caddy\npath: /x\nfrom: whatever\ncontent: inline\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte(stack), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadFile(filepath.Join(dir, "stack.yaml")); err == nil {
-		t.Error("expected an error when both content and source_path are set")
+		t.Error("expected an error when both content and from are set")
 	}
 }
 

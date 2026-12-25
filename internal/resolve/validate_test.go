@@ -38,18 +38,11 @@ func TestValidate_AllowsFieldsCommonToEveryKind(t *testing.T) {
 		case KindImage:
 			r.Alias = "a"
 			r.Source = "s"
-		case KindPublish:
-			// A declaration that is outside the graph, so a depends_on on it could never order anything: it is REJECTED rather than silently
-			// ignored (TestAMalformedPublishIsRejectedAtLoad pins that), and it has required fields of its own.
-			r.DependsOn = nil
-			r.Instance = "i"
-			r.Offer = "web"
-			r.Allow = []string{"family"}
 		case KindExec:
 			r.Instance = "i"
 			r.Check = []string{"true"}
 			r.Command = []string{"true"}
-			r.AgentTimeout = 45 * time.Second
+			r.Wait = 45 * time.Second
 		}
 		if err := Validate(r); err != nil {
 			t.Errorf("kind %q with only common fields set: Validate() error = %v", kind, err)
@@ -71,7 +64,7 @@ func TestValidate_RejectsFieldNotOwnedByKind(t *testing.T) {
 		{"incus with devices", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Devices: map[string]map[string]string{"eth0": {"type": "nic"}}}},
 		{"image with vm", Resource{Kind: KindImage, Name: "x", Alias: "a", Source: "s", VM: true}},
 		{"incus with triggers", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Triggers: []string{"t"}}},
-		{"incus with agent_timeout", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, AgentTimeout: time.Second}},
+		{"incus with wait", Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Wait: time.Second}},
 		{"file with check", Resource{Kind: KindFile, Name: "x", Instance: "i", Path: "/x", Check: []string{"true"}}},
 		{"exec with pool", Resource{Kind: KindExec, Name: "x", Instance: "i", Check: []string{"true"}, Command: []string{"true"}, Pool: "default"}},
 		{"exec with path", Resource{Kind: KindExec, Name: "x", Instance: "i", Check: []string{"true"}, Command: []string{"true"}, Path: "/x"}},
@@ -90,14 +83,14 @@ func TestValidate_AllowsExecOwnFields(t *testing.T) {
 	if err := Validate(checkBased); err != nil {
 		t.Errorf("check-based exec: Validate() error = %v", err)
 	}
-	triggersBased := Resource{Kind: KindExec, Name: "x", Instance: "i", Triggers: []string{"t"}, Command: []string{"true"}, AgentTimeout: 45 * time.Second}
+	triggersBased := Resource{Kind: KindExec, Name: "x", Instance: "i", Triggers: []string{"t"}, Command: []string{"true"}, Wait: 45 * time.Second}
 	if err := Validate(triggersBased); err != nil {
-		t.Errorf("triggers-based exec with agent_timeout: Validate() error = %v", err)
+		t.Errorf("triggers-based exec with wait: Validate() error = %v", err)
 	}
 }
 
 func TestValidate_ExecAndIncusShareCheckCommandButNotEachOthersFields(t *testing.T) {
-	// Instance, Triggers, AgentTimeout are exec-only, not incus-only --
+	// Instance, Triggers, Wait are exec-only, not incus-only --
 	// sharing Check/Command between the two kinds shouldn't leak the
 	// rest of exec's own fields onto incus.
 	incusWithInstance := Resource{Kind: KindIncus, Name: "x", Check: []string{"a"}, Command: []string{"b"}, Instance: "i"}

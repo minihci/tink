@@ -158,9 +158,9 @@ func TestARecordOverTheLimitIsCutToNames(t *testing.T) {
 
 func TestTinkOwnKeysAreNotPartOfTheRecord(t *testing.T) {
 	rec, _ := Build(Input{Config: map[string]string{
-		ownership.Key: "lab", ownership.ResourceKey: "x", ownership.AppliedKey: "y", "user.tink.intent.publish.web": "g", "user.tink.outcome.exec.a": "h", "user.tink.role": "proxy", "limits.cpu": "1",
+		ownership.Key: "lab", ownership.ResourceKey: "x", ownership.AppliedKey: "y", "user.tink.intent.mark.web": "g", "user.tink.outcome.exec.a": "h", "user.tink.note": "proxy", "limits.cpu": "1",
 	}, Withhold: func(string) bool { return false }})
-	if len(rec.Config) != 2 || rec.Config["user.tink.role"] != "proxy" || rec.Config["limits.cpu"] != "1" {
+	if len(rec.Config) != 2 || rec.Config["user.tink.note"] != "proxy" || rec.Config["limits.cpu"] != "1" {
 		t.Errorf("config = %v (a fact is a person's declaration and is recorded; intent and outcome are not)", rec.Config)
 	}
 }
@@ -225,8 +225,8 @@ func TestStaleAppliedReturnsOnlyWhatTheRecordListsAndTheDeclarationLacks(t *test
 }
 
 func TestStaleAppliedNeverReturnsTinksOwnOrIncusKeysEvenFromARecordThatListsThem(t *testing.T) {
-	rec := Record{Proto: Proto, Config: map[string]string{ownership.Key: "lab", ownership.AppliedKey: "x", "user.tink.intent.publish.a": "g", "user.tink.outcome.x": "y", "volatile.base_image": "z"}}
-	live := State{Config: map[string]string{ownership.Key: "lab", ownership.AppliedKey: "x", "user.tink.intent.publish.a": "g", "user.tink.outcome.x": "y", "volatile.base_image": "z"}}
+	rec := Record{Proto: Proto, Config: map[string]string{ownership.Key: "lab", ownership.AppliedKey: "x", "user.tink.intent.mark.a": "g", "user.tink.outcome.x": "y", "volatile.base_image": "z"}}
+	live := State{Config: map[string]string{ownership.Key: "lab", ownership.AppliedKey: "x", "user.tink.intent.mark.a": "g", "user.tink.outcome.x": "y", "volatile.base_image": "z"}}
 	if st := StaleApplied(live, rec, State{}); !st.Empty() {
 		t.Errorf("stale = %+v", st)
 	}

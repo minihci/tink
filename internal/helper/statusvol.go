@@ -55,7 +55,8 @@ func ParseStatusVolume(ref string) (pool, volume string, err error) {
 
 // withStatusVolume completes a helper listed by Find from its status volume, if its instance points at one. The volume is then the
 // only place the document is read from: a status key left on the instance (an old shape, edited by hand) is dropped, because a stale
-// document must never stand in for one that could not be read. A volume that cannot be read does not fail the listing; the problem is
+// document must never stand in for one that could not be read. The pause (PauseKey) is read from the same place, for the same reason: the daemon reads
+// it there. A volume that cannot be read does not fail the listing; the problem is
 // carried on f for Evaluate to say, since "healthy" and "no status yet" would both be untrue.
 //
 // inst.Config is not changed: f gets a copy.
@@ -66,7 +67,7 @@ func withStatusVolume(s incus.InstanceServer, f *Found) {
 	}
 	cfg := make(map[string]string, len(f.Config))
 	for k, v := range f.Config {
-		if k != StatusKey {
+		if k != StatusKey && k != PauseKey {
 			cfg[k] = v
 		}
 	}
@@ -82,8 +83,10 @@ func withStatusVolume(s incus.InstanceServer, f *Found) {
 		f.StatusProblem = err.Error()
 		return
 	}
-	if text, has := vol.Config[StatusKey]; has {
-		cfg[StatusKey] = text
+	for _, key := range []string{StatusKey, PauseKey} {
+		if text, has := vol.Config[key]; has {
+			cfg[key] = text
+		}
 	}
 }
 

@@ -12,7 +12,7 @@ Read the whole page before changing anything. Ask the owner before acting on a s
 |---|---|
 | `skipped[]`: `volume`, `reason` | a `states` record with `what` `backup`, `resource` the volume, `state` `skipped`, the `reason`, and a `since` (the old entry had none) |
 | `failing[]`: `volume`, `target`, `count`, `since`, `failed-at` | a `states` record with `what` `backup`, `resource` the volume, `target`, `state` `failing`, `since`, `failed-at` and `failures` (the old `count`) |
-| `reconciles[]`: `what`, `site`, `state`, `reason`, `since` | `states` records with the same fields; `what` is `dns` or `derived` and `resource` names a derived file (the old `what` was `derived/NAME`) |
+| `reconciles[]`: `what`, `site`, `state`, `reason`, `since` | `states` records with the same fields; `what` was `dns` or `derived` and `resource` named a derived file (the old `what` was `derived/NAME`); the daemon no longer writes such records ([publishing.md](publishing.md)) |
 | the words `changed` and `no changes` (never stored; a rewrite was said in the log only) | `converged`; a rewrite is a `healed` event |
 
 ## What this does to a server

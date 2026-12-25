@@ -39,5 +39,5 @@ body:
         - Not sure
         - Adapters (incusapi, remote, secrets)
         - Converger (plan, apply, export, run)
-        - Capability (backup, the helper, join, identity)
+        - Capability (backup, the helper)
         - Recipe

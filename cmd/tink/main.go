@@ -1,7 +1,6 @@
-// Command tink is the companion CLI for the Mini HCI / Tink homelab
-// platform. See the repo README for what that means; this file is
-// intentionally just argument wiring — every capability's real logic
-// lives in its own internal package under internal/.
+// Command tink is a convergence tool for Incus: a person declares a workload in a file, and tink makes Incus match it.
+// See the repo README; this file is intentionally just argument wiring: every capability's real logic lives in its
+// own internal package under internal/.
 package main
 
 import (
@@ -13,16 +12,18 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // the helper runs in images with no zoneinfo of their own, and its schedules are evaluated in a named zone
 
 	"github.com/spf13/cobra"
 
+	"github.com/minihci/tink/internal/alert"
 	"github.com/minihci/tink/internal/backuprun"
-	"github.com/minihci/tink/internal/bootstrap"
 	"github.com/minihci/tink/internal/daemon"
 	"github.com/minihci/tink/internal/dockerrun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/finding"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/incusapi"
@@ -73,9 +74,8 @@ func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "tink",
 		Short: "Tink is not Kubernetes",
-		Long: `tink is the companion tool for the Mini HCI / Tink homelab platform:
-opinionated, Incus-native primitives for running self-hosted projects,
-made executable instead of just documented.`,
+		Long: `tink is a convergence tool for Incus: you declare a workload in a file,
+and tink makes Incus match it and keeps it matching.`,
 		SilenceUsage: true,
 		// execute prints the error (through the secret redactor); cobra printing it too said everything twice
 		SilenceErrors: true,
@@ -92,17 +92,15 @@ made executable instead of just documented.`,
 	}
 	root.PersistentFlags().String("remote", "", "Incus remote (from the Incus client configuration) to manage instead of the local daemon; also $TINK_REMOTE")
 
-	root.AddCommand(newDeployCmd())
 	root.AddCommand(newRunCmd())
 	root.AddCommand(newPlanCmd())
 	root.AddCommand(newExportCmd())
-	root.AddCommand(newImportCmd())
+	root.AddCommand(newComposeCmd())
+	root.AddCommand(newOldImportCmd())
 	root.AddCommand(newSecretCmd())
 	root.AddCommand(newVolBackupCmd())
 	root.AddCommand(newRemoteCmd())
 	root.AddCommand(newHelperCmd())
-	root.AddCommand(newIdentityCmd())
-	root.AddCommand(newJoinCmd())
 	root.AddCommand(newDaemonCmd())
 	root.AddCommand(newVersionCmd())
 
@@ -151,60 +149,9 @@ func buildVersion() string {
 	return fmt.Sprintf("tink %s (commit %s, built %s, %s)", version, commit, buildDate, runtime.Version())
 }
 
-func newDeployCmd() *cobra.Command {
-	var repoRoot, deployEnvPath, socket string
-	var dryRun bool
-
-	cmd := &cobra.Command{
-		Use:   "deploy",
-		Short: "Converge this host to its declared platform state (capability zero)",
-		Long: `deploy provisions and reconciles the platform's own infrastructure —
-storage volumes, profiles, the ingress/authelia/incus-ui instances, and the
-daemon's OIDC/authorization config — the same job incus-host/scripts/deploy.sh
-originally did, ported faithfully (including its existing behavior of
-unconditionally recreating incus-ui/authelia/ingress on every run, not just
-the first). Its config templates now live in this repo's own configs/
-directory rather than a separate incus-host checkout -- see configs/README.md.
-
-Profiles, storage volumes, and instance existence/deletion go through
-Incus's own Go client; registries and instance launch still shell out to
-the incus CLI -- remotes are a client-config concept with no daemon API to
-call instead, and launch means resolving an OCI image from a named remote,
-which isn't a single clean API call.
-
-Use --dry-run to compute and report every action without touching the
-daemon, the crontab, or any instance.`,
-		PreRunE: refuseUnderRemote("tink deploy"),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if deployEnvPath == "" {
-				deployEnvPath = repoRoot + "/deploy.env"
-			}
-			cfg, err := bootstrap.LoadConfig(deployEnvPath)
-			if err != nil {
-				return err
-			}
-			result, err := bootstrap.Run(bootstrap.Options{
-				RepoRoot: repoRoot,
-				Config:   cfg,
-				DryRun:   dryRun,
-				Socket:   socket,
-			})
-			for _, action := range result.Actions {
-				fmt.Fprintln(cmd.OutOrStdout(), action)
-			}
-			return err
-		},
-	}
-
-	cmd.Flags().StringVar(&repoRoot, "repo-root", "configs", "path to the config templates (this repo's own configs/ by default)")
-	cmd.Flags().StringVar(&deployEnvPath, "deploy-env", "", "path to deploy.env (default: <repo-root>/deploy.env)")
-	cmd.Flags().StringVar(&socket, "socket", "", "Incus daemon unix socket path (default: Incus's own resolution)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "compute and report every action without applying anything")
-	return cmd
-}
-
 func newRunCmd() *cobra.Command {
 	opts := dockerrun.DefaultOptions()
+	var noFile bool
 
 	cmd := &cobra.Command{
 		Use:   "run [flags] IMAGE [CMD...]",
@@ -219,7 +166,18 @@ equivalents, and docker logs specifically has no Incus equivalent to
 translate to at all.
 
 Use --dry-run to compute and print the plan without creating or
-starting anything, matching tink deploy's existing convention.
+starting anything.
+
+A run that succeeds writes NAME.yaml in the current directory: the stack
+of that one app, named for it. The instance and the volumes the run
+created carry that stack's ownership stamps, so "tink plan NAME.yaml" says
+no changes, "tink plan apply NAME.yaml" applies an edit of the file, and
+the daemon keeps the app as it was last applied. The file is what you
+keep; the command line is not. It is never overwritten: a run whose file
+exists makes nothing. A value whose variable name looks like a secret is
+written as ${secret:NAME}, and the output gives the command that stores
+it. --no-file writes none, and so does --rm; the instance then belongs to
+no stack.
 
 --incus-config and --incus-device are the escape hatch: Incus's own vocabulary, for anything
 the flags above do not say (memory and cpu limits, sysctls, host devices, a tmpfs, privileged...).
@@ -230,13 +188,12 @@ which Docker flags map to which key or device.`,
 			opts.Image = args[0]
 			opts.Cmd = args[1:]
 
-			opts.Out = cmd.OutOrStdout() // lines are printed as they happen: a first image pull is a silent minute otherwise
-			_, err := dockerrun.Run(opts)
-			return err
+			return runAndWrite(cmd, opts, noFile)
 		},
 	}
 
 	bindRunFlags(cmd, &opts)
+	cmd.Flags().BoolVar(&noFile, "no-file", false, "do not write NAME.yaml, and make an instance that belongs to no stack (no ownership stamps, nothing for the daemon to keep)")
 	return cmd
 }
 
@@ -295,10 +252,20 @@ plan only ever reads -- there's no --dry-run flag here because there's
 nothing to opt out of. Run "tink plan apply" on the same files to
 actually converge.
 
+The files given are the stack. An object on the server that carries both
+of the stack's stamps and that none of the files declares is listed as
+no longer declared: what "tink plan apply" would delete after asking, and
+what it keeps (a storage volume and a virtual machine hold data; a thing
+that something else still uses). See docs/ownership.md.
+
+plan ends with a "summary:" line, and its exit status says what it found:
+0 no changes, 2 apply would change something (a deletion counts), 3
+something is BLOCKED, 1 a failure.
+
 plan also compares the image each instance was built from with the
 image its YAML names, by asking the registry what the YAML's reference
 resolves to now (--offline skips that). What a difference means is
-set per instance by on_image_change: report (the default: the instance
+set per instance by update: report (the default: the instance
 is BLOCKED and nothing on it changes), ignore, or rebuild. See
 docs/image-updates.md.
 
@@ -317,8 +284,8 @@ none, and when the helper is not well. See docs/volume-backup.md and docs/helper
 For an instance, profile, storage volume, network or project that already
 exists, plan also says what it carries that the stack does not declare (devices,
 config keys and, for an instance, profiles), on a line that starts "not in the
-stack". It changes nothing and removes nothing; Incus's and tink's own keys are
-not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
+stack". They were not put there by this stack, so nothing is changed or removed
+because of them; Incus's and tink's own keys are not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			stack, err := flags.prepare(cmd, args)
@@ -336,6 +303,7 @@ not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 			// whose the declared objects are is not a plan line of any resource (ownership.go): one line after the levels, whatever they said
 			stackName, _ := resolve.StackName(resources) // more than one is an error that Levels has reported already
 			owned := resolve.NewOwnershipReport(stackName, resolve.AdoptOnApply(resources))
+			var count planCount
 			for i, level := range levels {
 				if err := ctx.Err(); err != nil {
 					return fmt.Errorf("plan interrupted: %w", err)
@@ -347,19 +315,28 @@ not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 				}
 				for _, p := range plans {
 					printPlanned(cmd.OutOrStdout(), p)
+					count.add(p.Action)
 					owned.Add(p)
 					if p.Extras != nil && !p.Extras.Empty() {
 						withExtras++
 					}
 				}
 			}
+			// what the stack owns on the server and no longer declares: a group of its own, after the levels (remove.go)
+			removal, err := planRemoval(server, resources, false)
+			if err != nil {
+				return err
+			}
+			printPlannedRemoval(cmd.OutOrStdout(), removal, args)
+			count.remove = len(removal.Delete)
 			for _, line := range owned.Lines() {
 				fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
 			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
 			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
-			noteEgress(cmd.OutOrStdout(), resources)
-			return nil
+			noteDaemon(cmd.OutOrStdout(), server, time.Now(), resources)
+			fmt.Fprintln(cmd.OutOrStdout(), count.summary())
+			return count.exit()
 		},
 	}
 
@@ -372,7 +349,7 @@ not counted. See docs/plan-extras.md.`, resolve.DefaultFile),
 
 // newPlanApplyCmd takes the flags it shares with `plan`, which declares them as persistent flags and so owns them.
 func newPlanApplyCmd(flags *stackFlags) *cobra.Command {
-	var adopt bool
+	var adopt, yes, deleteData bool
 	cmd := &cobra.Command{
 		Use:   "apply [flags] [FILE...]",
 		Short: "Converge a set of resources declared in YAML to match",
@@ -389,10 +366,22 @@ in here, so nothing can go stale between the two. If a real workflow
 ever needs to apply exactly what a specific "tink plan" run showed,
 possibly later or by someone else, that gap is the reason to add one.
 
-apply ends with a one-line summary and exits non-zero if it left
-anything BLOCKED or SKIPPED, so an exit status of 0 means converged.
-An instance with image drift is only converged by apply if its YAML
-says on_image_change: rebuild; see docs/image-updates.md.
+apply prints each resource as it finishes, ends with a one-line summary
+and exits with status 3 if it left anything BLOCKED or SKIPPED, so an
+exit status of 0 means converged. An instance with image drift is only
+converged by apply if its YAML says update: rebuild; see
+docs/image-updates.md.
+
+After converging, apply lists what the stack owns on the server and none
+of the files given declares any more, and asks before it deletes it. The
+files given ARE the stack: a file left off the command line makes what
+it declares "no longer declared". Only an object with both of the stack's
+stamps is ever listed. Storage volumes and virtual machines hold data and
+are kept unless --delete-data is given, which asks again with a list of
+its own; what something else still uses is kept too. --yes answers the
+questions for a script. Without a terminal and without --yes nothing is
+deleted and the exit status is 4. Nothing is deleted either when the
+apply left anything blocked or failed. See docs/ownership.md.
 
 Every object apply creates for a stack that has a name (a kind: stack document)
 carries two stamps from the creation request on: the stack's name in
@@ -426,18 +415,72 @@ See docs/ownership.md.`, resolve.DefaultFile),
 					fmt.Fprintln(cmd.OutOrStdout(), line)
 				}
 			}
-			actions, err := resolve.ApplyPrepared(ctx, server, resources, stack.Levels, opts)
-			for _, a := range actions {
-				fmt.Fprintln(cmd.OutOrStdout(), a)
+			// each line is printed as it is known, so a long apply is seen to be working (#318); the list it returns holds the same lines
+			out := cmd.OutOrStdout()
+			_, err = applyStack(ctx, server, resources, stack.Levels, opts.WithProgress(func(line string) { fmt.Fprintln(out, line) }))
+			noteUndeclaredPolicies(out, backuprun.ServerEngine{Server: server}, resources)
+			noteHelper(out, server, time.Now(), resources)
+			// last, and only when everything above converged: what the stack owns and no longer declares (remove.go)
+			err = removeUndeclared(ctx, cmd, server, resources, args, err, yes, deleteData)
+			keepNarrowingCurrent(out, server, daemon.HelperAuthz{})
+			var blocked *resolve.NotConvergedError
+			if errors.As(err, &blocked) {
+				return &exitCodeError{code: exitBlocked, msg: err.Error()}
 			}
-			noteUndeclaredPolicies(cmd.OutOrStdout(), backuprun.ServerEngine{Server: server}, resources)
-			noteHelper(cmd.OutOrStdout(), server, time.Now(), resources)
-			noteEgress(cmd.OutOrStdout(), resources)
 			return err
 		},
 	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "delete what the stack no longer declares without asking (for a script; without a terminal and without this, nothing is deleted and the exit status is 4)")
+	cmd.Flags().BoolVar(&deleteData, "delete-data", false, "also delete the data the stack no longer declares: storage volumes and virtual machines, which are kept otherwise. They are listed on their own and asked about on their own")
 	cmd.Flags().BoolVar(&adopt, "adopt", false, "first claim the declared objects that exist and have no ownership stamp (user.tink.intent.stack), or carry stamps made for another resource (copies), writing the owner and resource stamps and restarting nothing; the stack must have a name")
 	return cmd
+}
+
+// planCount is what a plan found, for its last line and its exit status.
+type planCount struct{ create, update, rebuild, deferred, blocked, remove int }
+
+func (c *planCount) add(a resolve.Action) {
+	switch a {
+	case resolve.ActionCreate:
+		c.create++
+	case resolve.ActionUpdate:
+		c.update++
+	case resolve.ActionRebuild:
+		c.rebuild++
+	case resolve.ActionDeferred:
+		c.deferred++
+	case resolve.ActionBlocked:
+		c.blocked++
+	}
+}
+
+// summary is the plan's last line: "no changes", or what apply would do. What is kept is not a change.
+func (c planCount) summary() string {
+	var parts []string
+	for _, p := range []struct {
+		n    int
+		what string
+	}{{c.create, "to create"}, {c.update, "to update"}, {c.rebuild, "to rebuild"}, {c.deferred, "deferred"}, {c.remove, "to delete"}, {c.blocked, "blocked"}} {
+		if p.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
+		}
+	}
+	if len(parts) == 0 {
+		return "summary: no changes"
+	}
+	return "summary: " + strings.Join(parts, ", ")
+}
+
+// exit is the plan's exit status (#296): nil for no changes, exitBlocked when anything is blocked, exitChanges when apply would change something.
+// The plan has been printed, so the error says nothing more.
+func (c planCount) exit() error {
+	switch {
+	case c.blocked > 0:
+		return &exitCodeError{code: exitBlocked, silent: true}
+	case c.create+c.update+c.rebuild+c.deferred+c.remove > 0:
+		return &exitCodeError{code: exitChanges, silent: true}
+	}
+	return nil
 }
 
 func actionLabel(a resolve.Action) string {
@@ -485,6 +528,7 @@ func newDaemonCmd() *cobra.Command {
 
 	daemonCmd.AddCommand(newDaemonRunCmd())
 	daemonCmd.AddCommand(newDaemonEnqueueCmd(), newDaemonJobsCmd(), newDaemonCancelCmd(), newDaemonAuthzCmd())
+	daemonCmd.AddCommand(newDaemonPauseCmd(), newDaemonResumeCmd(), newDaemonTestAlertsCmd())
 	return daemonCmd
 }
 
@@ -494,9 +538,7 @@ func newDaemonRunCmd() *cobra.Command {
 	var jobsDir, timezone string
 	var statusInstance, statusVolume, statusPool, statusProject string
 	var statusHeartbeat time.Duration
-	var reconcileDNS, reconcileDerived bool
-	var reconcileSites []string
-	var reconcileResync time.Duration
+	var driftFlag, alertsFile string
 
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -510,15 +552,22 @@ or running), and an executor runs the queued jobs one at a time, oldest first. T
 volumes say what to copy. Schedules are evaluated in --timezone (default: this machine's). A failing copy backs off
 instead of being retried every tick. Look at the work with "tink daemon jobs".
 
+It also keeps what stacks own as it was applied (--drift). It compares every instance, profile, custom volume, network and network ACL that a
+stack owns with the record "tink plan apply" left on it. What differs is reported in the status document, and with --drift correct (the default) a
+setting, device, profile list or firewall rule that has differed for two minutes is put back, and a stopped instance that is declared running is
+started again (five attempts). A setting that needs a restart is put back only while the instance is stopped. The daemon never deletes, stops or
+creates anything, leaves alone what tink itself is working on, and "tink daemon pause --for 1h" has it put nothing back for a while. --drift report
+compares and reports only; --drift off does neither.
+
+When the alerts file names a webhook, the daemon posts one message to it when a copy starts failing or a declared object cannot be put back, and one
+when that is right again; when it names a heartbeat address, the daemon asks for it every few minutes while it runs and can write its status ("tink
+helper alerts set" writes the file; --alerts says where it is). The addresses are never logged.
+
 Each worker is isolated: one that crashes is logged and restarted, and does not stop the others.
 
 With --remote (or $TINK_REMOTE) the daemon manages that server over its API, which is how the helper runs: a client of
 its own host.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if reconcileDNS && reconcileDerived {
-				// both would write the dns helper's records
-				return fmt.Errorf("--reconcile-dns and --reconcile-derived both keep the dns helper's records, so they cannot run together: --reconcile-derived keeps every stamped derived file, dns included; --reconcile-dns is for a site whose dns helper has no stamped file")
-			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			ro := daemon.RunOptions{}
@@ -536,12 +585,37 @@ its own host.`,
 			if jobsDir == "" {
 				return fmt.Errorf("tink daemon run needs --jobs: the directory the backup scheduler queues jobs in and the executor runs them from")
 			}
+			mode, compares, err := driftMode(driftFlag)
+			if err != nil {
+				return err
+			}
+			if compares {
+				connect := connectorFor(socket)
+				ro.Drift = &daemon.DriftOptions{
+					Server: drift.Incus{Connect: connect},
+					Mode:   mode,
+					Pause:  target.pauseReader(connect),
+					Watch: func(ctx context.Context, ready func(), handle func(action string)) error {
+						server, err := connect()
+						if err != nil {
+							return err
+						}
+						return incusapi.WatchLifecycle(ctx, server, ready, handle)
+					},
+				}
+			}
 			if publisher := target.publisher(connectorFor(socket), statusHeartbeat); publisher != nil {
 				ro.Status = &daemon.StatusOptions{
 					Publisher: publisher,
 					Version:   buildVersion(),
 					Zone:      zone,
 					Remotes:   helper.ConfiguredRemotes,
+				}
+				if alertsFile == "" {
+					alertsFile = defaultAlertsFile()
+				}
+				if alertsFile != "" {
+					ro.Status.Alerts = daemonNotifier(alertsFile)
 				}
 				// this process is the helper: a missing remote is fixed from outside it, not with a CLI that is not in the container
 				incusapi.SetRemoteAdvice("this is the tink helper, which has no incus CLI: from a machine that manages the host, make a trust token on that server (`incus config trust add helper -q`) and run `tink helper remote add %s --token-file -`")
@@ -569,12 +643,6 @@ its own host.`,
 					Redactor:          redactor,
 				}
 			}
-			switch {
-			case reconcileDerived:
-				ro.Reconciler = derivedReconciler(socket, reconcileSites, reconcileResync)
-			case reconcileDNS:
-				ro.Reconciler = dnsReconciler(socket, reconcileSites, reconcileResync)
-			}
 			return daemon.Run(ctx, cmd.OutOrStdout(), ro)
 		},
 	}
@@ -583,28 +651,14 @@ its own host.`,
 	cmd.Flags().StringVar(&jobsDir, "jobs", "", "directory the backup scheduler queues jobs in and the executor runs them from (required)")
 	cmd.Flags().StringVar(&timezone, "timezone", "", "time zone schedules are evaluated in, e.g. America/Denver (default: this machine's)")
 	cmd.Flags().DurationVar(&schedulerInterval, "scheduler-interval", time.Minute, "how often the scheduler looks for due copies")
-	cmd.Flags().BoolVar(&reconcileDNS, "reconcile-dns", false, "also keep the dns helper's generated records in step with the published names, woken by Incus events (off by default; see docs/helper.md)")
-	cmd.Flags().BoolVar(&reconcileDerived, "reconcile-derived", false, "also keep every stamped derived file (the proxy's routes, the sign-on helper's rules, the dns records, the mesh view) in step with the published names, woken by Incus events; not with --reconcile-dns (off by default; see docs/helper.md)")
-	cmd.Flags().StringSliceVar(&reconcileSites, "reconcile-site", nil, "the site --reconcile-dns or --reconcile-derived keeps; repeat for more (default: the unnamed site)")
-	cmd.Flags().DurationVar(&reconcileResync, "reconcile-resync", 5*time.Minute, "the longest --reconcile-dns or --reconcile-derived goes between full passes, whatever the events say")
 	cmd.Flags().StringVar(&statusVolume, "status-volume", "", "publish a status document on this custom volume's config (user.tink.outcome.helper.status), so `tink helper status` and `plan` can see this daemon; the helper's instance points at the volume (user.tink.outcome.helper.status-volume), and the helper holds no right to edit an instance")
 	cmd.Flags().StringVar(&statusPool, "status-pool", "default", "the storage pool of --status-volume")
 	cmd.Flags().StringVar(&statusInstance, "status-instance", "", "publish a status document on this instance's own config instead (user.tink.outcome.helper.status): the way helpers installed before the status volume do; not with --status-volume")
 	cmd.Flags().StringVar(&statusProject, "status-project", "", "the project of --status-volume, or of --status-instance (default: the connection's own)")
+	cmd.Flags().StringVar(&driftFlag, "drift", "correct", "what to do about an object a stack owns that differs from what was applied to it: correct (report it, and put it back after two minutes), report (report it only) or off (do not compare)")
+	cmd.Flags().StringVar(&alertsFile, "alerts", "", "the alerts file, which names the webhook and the heartbeat address (default: "+alert.FileName+" beside the Incus client configuration; a file that is not there is no alerts)")
 	cmd.Flags().DurationVar(&statusHeartbeat, "status-heartbeat", helper.DefaultHeartbeat, "how often the status document is written when nothing in it has changed")
 	return cmd
-}
-
-// refuseUnderRemote is the PreRunE of every command that works on the host's own filesystem or processes (it
-// provisions the machine it runs on, or reads a path inside a storage pool). Pointed at a remote server it would
-// act on the wrong machine, or on a path that does not exist there, so it says so instead.
-func refuseUnderRemote(what string) func(*cobra.Command, []string) error {
-	return func(*cobra.Command, []string) error {
-		if incusapi.IsRemote() {
-			return fmt.Errorf("%s works on the host it runs on, and tink is pointed at the remote %q (--remote or $TINK_REMOTE): run it on that host, or unset the remote", what, incusapi.Remote())
-		}
-		return nil
-	}
 }
 
 // interruptContext is parent that ends on the first Ctrl-C (or SIGTERM). The signal is then handed back to its default action, so a second

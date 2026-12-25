@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,23 +14,25 @@ import (
 	"github.com/minihci/tink/internal/finding"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/instance"
+	"github.com/minihci/tink/internal/working"
 )
 
-// on_image_change: rebuild -- converge an image change by rebuilding the
+// update: rebuild -- converge an image change by rebuilding the
 // instance root filesystem onto the new image. Opt-in per instance, OCI app
 // containers only. See the design note for the reasoning; the facts below were
 // each verified against Incus source or a live daemon:
 //   - incus rebuild needs a STOPPED instance, and downloads the image inside
 //     the operation, so an un-pulled image means downtime for the whole pull.
 //   - it deletes the root volume and then creates the new one: not atomic.
-//   - it does not refresh the oci.* / environment.* keys copied from the old
-//     image at creation (see runtimeConfigDiff).
+//   - up to Incus 7.5 it does not refresh the oci.* / environment.* keys copied
+//     from the old image at creation (see runtimeConfigDiff); from 7.6 nothing of
+//     the old image stays in the config (rebuildRefreshesImageConfig).
 //   - instance snapshots make it fail; custom-volume snapshots do not.
 
 const (
-	OnImageChangeReport  = "report"
-	OnImageChangeIgnore  = "ignore"
-	OnImageChangeRebuild = "rebuild"
+	UpdateReport  = "report"
+	UpdateIgnore  = "ignore"
+	UpdateRebuild = "rebuild"
 )
 
 // rebuildSlot serializes rebuilds across a whole apply, so two instances are
@@ -86,11 +89,11 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 	}
 
 	if current.Type != "container" {
-		block(reasonRebuildNotContainer, "on_image_change: rebuild supports containers only; %s is a %s", r.Name, current.Type)
+		block(reasonRebuildNotContainer, "update: rebuild supports containers only; %s is a %s", r.Name, current.Type)
 		return p
 	}
 	if current.Config["image.type"] != "oci" {
-		block(reasonRebuildNotOCI, "on_image_change: rebuild is for OCI app containers; %s was not built from an OCI image (image.type=%q)", r.Name, current.Config["image.type"])
+		block(reasonRebuildNotOCI, "update: rebuild is for OCI app containers; %s was not built from an OCI image (image.type=%q)", r.Name, current.Config["image.type"])
 	}
 
 	if names, err := server.GetInstanceSnapshotNames(r.Name); err != nil {
@@ -110,7 +113,9 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 		return p
 	}
 
-	if rt, err := env.runtimeConfig(server, remote, ref); err != nil {
+	if rebuildRefreshesImageConfig(server) {
+		// nothing of the old image stays in the config, so there is nothing to compare the new image with
+	} else if rt, err := env.runtimeConfig(server, remote, ref); err != nil {
 		block(reasonRebuildConfigUnread, "could not read the new image's runtime config: %v", err)
 	} else if diffs, keys := runtimeConfigDiff(current.Config, r.Config, rt); len(diffs) > 0 {
 		block(reasonRebuildConfigChanges, "the new image changes runtime config that a rebuild does not refresh; declare these keys under config: so they are written after the rebuild (%s) -- %s",
@@ -134,6 +139,33 @@ func rebuildPreflight(server incus.InstanceServer, current *api.Instance, r Reso
 	return p
 }
 
+// rebuildRefreshesImageConfig says this server's rebuild leaves nothing of the old image in the instance's config. Up to Incus 7.5 the image's
+// environment.* and oci.* values were copied into the config when the instance was created and a rebuild left them as they were (seen live on 7.5.1:
+// environment.VERSION stayed at the old image's). From 7.6 the environment is read from the image each time the instance starts and is not in the
+// config at all, and a rebuild sets the oci.* keys again when they still hold the old image's values (the Incus source of 7.6.0, 7.7.0 and 7.8.0,
+// cmd/incusd/instance.go, instanceApplyOCIConfig; no API extension marks it, so the version is what there is to ask). A server whose version cannot
+// be read is taken for the older kind: there a rebuild is blocked with a message that says what to declare, which is better than a stale key nobody is
+// told about.
+func rebuildRefreshesImageConfig(server incus.InstanceServer) bool {
+	srv, _, err := server.GetServer()
+	if err != nil {
+		return false
+	}
+	major, minor, ok := serverVersion(srv.Environment.ServerVersion)
+	return ok && (major > 7 || major == 7 && minor >= 6)
+}
+
+// serverVersion reads the first two numbers of an Incus version ("7.8", "7.5.1").
+func serverVersion(v string) (major, minor int, ok bool) {
+	parts := strings.SplitN(v, ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	major, err1 := strconv.Atoi(parts[0])
+	minor, err2 := strconv.Atoi(parts[1])
+	return major, minor, err1 == nil && err2 == nil
+}
+
 // hasDataVolume reports whether any disk device is a custom storage volume
 // (a pool and a named source, not a host path). The root disk has no source.
 func hasDataVolume(devices map[string]map[string]string) bool {
@@ -153,9 +185,12 @@ type rebuildOps interface {
 	PullImage(ctx context.Context, image string) (fingerprint string, err error)
 	Stop(name string) error
 	Start(name string) error
-	SnapshotVolumes(name, snapshot string) ([]string, error)
+	Snapshot(name, snapshot string) ([]string, error)
 	Rebuild(name, fingerprint string) error
 	ApplyConfig(r Resource) error
+	// Mark tells the daemon that tink is working on the instance (internal/working), and Unmark that it is done.
+	Mark(name string) error
+	Unmark(name string) error
 }
 
 // runRebuild: pull -> stop -> [snapshot volumes] -> rebuild -> config -> start.
@@ -166,6 +201,11 @@ type rebuildOps interface {
 // A step that is abandoned at its deadline (incusapi.TimeoutError) is not a failed step: it may still be running on the server. So none of the
 // recoveries below is done for it (restarting the instance under a snapshot or a rebuild that has not finished is the opposite of recovering), and the
 // error says the outcome is unknown, what state the instance may be in, and that `tink plan` shows what the server reached.
+//
+// The daemon starts a stopped instance that is declared running once that has lasted two minutes, and a rebuild can take longer. So the instance is
+// marked (internal/working) before it is stopped, and the mark is cleared when the instance is back in a state the daemon may act on: rebuilt and
+// started, or put back as it was. Where the rebuild leaves it stopped on purpose, or does not know what state it is in, the mark stays and ends by
+// itself, an hour after it was written.
 //
 // ctx (Ctrl-C) is honoured only until the instance is stopped: before that nothing has been changed, so the pull (the long step) is
 // abandoned and the rebuild stops with "nothing was changed". From the stop on, ctx is not consulted again. A rebuild stopped between its stop and
@@ -203,25 +243,38 @@ func runRebuild(ctx context.Context, ops rebuildOps, r Resource, now func() time
 		return err
 	}
 
+	if err := ops.Mark(r.Name); err != nil {
+		return fmt.Errorf("marking %s as being worked on, so that the daemon leaves it alone: %w (nothing was changed)", r.Name, err)
+	}
+	// unmark clears the mark once the instance is back in a state the daemon may act on. A mark that cannot be cleared does no harm but delay: it is said.
+	unmark := func() {
+		if err := ops.Unmark(r.Name); err != nil {
+			note("%s/%s: could not clear the mark that says tink is working on it (%v): the daemon leaves it alone for up to %s", r.Kind, r.Name, err, working.For)
+		}
+	}
 	if was {
 		if err := ops.Stop(r.Name); err != nil {
 			if abandoned(err) {
 				return fmt.Errorf("stopping %s: %w; %s may be stopped, stopping, or still running, and the rebuild went no further", r.Name, err, r.Name)
 			}
+			unmark()
 			return fmt.Errorf("stopping %s: %w (nothing was changed)", r.Name, err)
 		}
 	}
 	restore := func() error {
 		if was {
-			return ops.Start(r.Name)
+			if err := ops.Start(r.Name); err != nil {
+				return err
+			}
 		}
+		unmark()
 		return nil
 	}
 
 	// After the stop, so the copy is consistent (a live SQLite WAL is not).
-	if r.SnapshotVolumes {
+	if r.Snapshot {
 		snap := "tink-pre-rebuild-" + now().UTC().Format("20060102T150405Z")
-		vols, err := ops.SnapshotVolumes(r.Name, snap)
+		vols, err := ops.Snapshot(r.Name, snap)
 		if abandoned(err) {
 			return fmt.Errorf("snapshotting volumes: %w; %s is left stopped, not restarted, because the snapshot may still be running; the rebuild went no further", err, r.Name)
 		}
@@ -259,6 +312,7 @@ func runRebuild(ctx context.Context, ops rebuildOps, r Resource, now func() time
 	} else {
 		note("%s/%s: rebuilt onto %.12s (left stopped, as it was)", r.Kind, r.Name, fp)
 	}
+	unmark()
 	return nil
 }
 
@@ -277,6 +331,8 @@ type incusRebuildOps struct {
 	opTimeout time.Duration
 	// stack is the stack's name, for the applied record the rebuild's config write carries (applied.go).
 	stack string
+	// project is the instance's project, for the mark: it is a raw request, which the scoped connection does not add the project to.
+	project string
 }
 
 func (o incusRebuildOps) limit(slow bool) time.Duration { return opLimit(o.opTimeout, slow) }
@@ -294,7 +350,7 @@ func (o incusRebuildOps) InstanceSnapshots(name string) ([]string, error) {
 }
 
 // PullImage puts the image into the server's local store (no instance involved) and returns its fingerprint; the rebuild then needs no
-// download. The registry is asked for the image's fingerprint first, for the server's architecture, to see whether it is already there;
+// download. The registry is asked for the image's fingerprints first, for the server's architecture, to see whether it is already there;
 // if not, the SERVER is told to pull it by reference, with its own tools, so no image data and no tool of ours is involved, from a laptop
 // as on the server. (Naming the image by fingerprint instead does not work: the server would try to resolve the hash as a registry name.)
 func (o incusRebuildOps) PullImage(ctx context.Context, image string) (string, error) {
@@ -310,13 +366,17 @@ func (o incusRebuildOps) PullImage(ctx context.Context, image string) (string, e
 	if err != nil {
 		return "", err
 	}
-	_, _, local, err := incusapi.LookupImage(o.server, reg.Fingerprint)
-	if err != nil {
-		// Not "not local": pulling on a lookup that merely failed would hide the real problem behind a second one.
-		return "", fmt.Errorf("checking whether the image is already local: %w", err)
-	}
-	if local {
-		return reg.Fingerprint, nil
+	// The store may hold it under either derivation of the fingerprint: an image pulled before the server was upgraded to 7.7 kept the one
+	// it had (ociFingerprint). The one it is found under is the one the rebuild must name.
+	for _, fp := range reg.fingerprints() {
+		_, _, local, err := incusapi.LookupImage(o.server, fp)
+		if err != nil {
+			// Not "not local": pulling on a lookup that merely failed would hide the real problem behind a second one.
+			return "", fmt.Errorf("checking whether the image is already local: %w", err)
+		}
+		if local {
+			return fp, nil
+		}
 	}
 	// The server pulls from the address it is given, and the API has no other place for a credential: as `incus launch` does, send the
 	// address with the credentials the remote's helper supplies written into it.
@@ -373,11 +433,11 @@ func (o incusRebuildOps) Stop(name string) error {
 }
 
 func (o incusRebuildOps) Start(name string) error {
-	return instance.EnsureRunningWithin(o.server, name, o.limit(false))
+	return startInstance(o.server, name, false, o.limit(false))
 }
 
-// SnapshotVolumes snapshots every custom volume attached to the instance.
-func (o incusRebuildOps) SnapshotVolumes(name, snapshot string) ([]string, error) {
+// Snapshot snapshots every custom volume attached to the instance.
+func (o incusRebuildOps) Snapshot(name, snapshot string) ([]string, error) {
 	inst, err := incusapi.Bounded(o.limit(false), "reading "+name, func() (*api.Instance, error) {
 		inst, _, err := o.server.GetInstance(name)
 		return inst, err
@@ -413,6 +473,19 @@ func (o incusRebuildOps) Rebuild(name, fingerprint string) error {
 			return err
 		}
 		return op.Wait()
+	})
+}
+
+// Mark and Unmark write and clear the mark with a merge of the one key: nothing else on the instance is read or written, and its state is not touched.
+func (o incusRebuildOps) Mark(name string) error {
+	return incusapi.BoundedDo(o.limit(false), "marking "+name, func() error {
+		return incusapi.PatchInstanceConfig(o.server, o.project, name, working.Mark(nil, time.Now()))
+	})
+}
+
+func (o incusRebuildOps) Unmark(name string) error {
+	return incusapi.BoundedDo(o.limit(false), "clearing the mark on "+name, func() error {
+		return incusapi.PatchInstanceConfig(o.server, o.project, name, working.Clear())
 	})
 }
 

@@ -16,56 +16,48 @@ import (
 // this package's existing "deliberately small substitute" approach
 // (see resource.go's own package doc comment).
 var fieldOwners = map[string][]Kind{
-	"Image":           {KindInstance, KindHelper},
-	"Profiles":        {KindInstance},
-	"VM":              {KindInstance},
-	"Ephemeral":       {KindInstance},
-	"Pool":            {KindStorageVolume, KindBackupTarget, KindHelper},
-	"Location":        {KindBackupTarget},
-	"Engine":          {KindBackupTarget},
-	"Remote":          {KindBackupTarget},
-	"Address":         {KindBackupTarget},
-	"Fingerprint":     {KindBackupTarget},
-	"Backup":          {KindStorageVolume},
-	"Config":          {KindProject, KindProfile, KindInstance, KindStorageVolume, KindNetwork, KindNetworkACL},
-	"Description":     {KindNetwork, KindNetworkACL},
-	"AllowDisruption": {KindNetwork},
-	"Ingress":         {KindNetworkACL},
-	"Egress":          {KindNetworkACL},
-	"DeriveIngress":   {KindNetworkACL},
-	"Devices":         {KindProfile, KindInstance},
-	"Defaults":        {KindStack},
-	"Instance":        {KindFile, KindExec, KindPublish},
-	"Ownership":       {KindStack},
-	"Site":            {KindStack},
-	"Offer":           {KindPublish},
-	"Network":         {KindHelper, KindStack},
-	"NetworkPool":     {KindStack},
-	"NetworkPrefix":   {KindStack},
-	"EgressMode":      {KindStack},
-	"Timezone":        {KindHelper},
-	"Remotes":         {KindHelper},
-	"Authz":           {KindHelper},
-	"Allow":           {KindPublish},
-	"Path":            {KindFile},
-	"Content":         {KindFile},
-	"Derive":          {KindFile},
-	"AdoptExisting":   {KindFile},
-	"AllowEmpty":      {KindFile},
-	"Seed":            {KindFile},
-	"Restart":         {KindFile, KindInstance},
-	"OnImageChange":   {KindInstance},
-	"SnapshotVolumes": {KindInstance},
-	"Check":           {KindIncus, KindExec},
-	"Command":         {KindIncus, KindExec},
-	"Triggers":        {KindExec},
-	"CheckOutput":     {KindExec},
-	"AgentTimeout":    {KindExec},
-	"Timeout":         {KindExec},
-	"Alias":           {KindImage},
-	"Source":          {KindImage},
-	"Architecture":    {KindImage},
-	"Properties":      {KindImage},
+	"Image":        {KindInstance, KindHelper},
+	"Profiles":     {KindInstance},
+	"VM":           {KindInstance},
+	"Ephemeral":    {KindInstance},
+	"Pool":         {KindStorageVolume, KindBackupTarget, KindHelper},
+	"Location":     {KindBackupTarget},
+	"Engine":       {KindBackupTarget},
+	"Remote":       {KindBackupTarget},
+	"Address":      {KindBackupTarget},
+	"Fingerprint":  {KindBackupTarget},
+	"Backup":       {KindStorageVolume},
+	"Config":       {KindProject, KindProfile, KindInstance, KindStorageVolume, KindNetwork, KindNetworkACL},
+	"Description":  {KindNetwork, KindNetworkACL},
+	"Disruptive":   {KindNetwork},
+	"Ingress":      {KindNetworkACL},
+	"Egress":       {KindNetworkACL},
+	"Devices":      {KindProfile, KindInstance},
+	"Defaults":     {KindStack},
+	"Instance":     {KindFile, KindExec},
+	"Ownership":    {KindStack},
+	"Network":      {KindHelper},
+	"Timezone":     {KindHelper},
+	"Remotes":      {KindHelper},
+	"Authz":        {KindHelper},
+	"Path":         {KindFile},
+	"Content":      {KindFile},
+	"Seed":         {KindFile},
+	"Restart":      {KindFile, KindInstance},
+	"Update":       {KindInstance},
+	"Snapshot":     {KindInstance},
+	"State":        {KindInstance},
+	"HealNone":     {KindInstance, KindProfile, KindStorageVolume, KindNetwork, KindNetworkACL},
+	"Check":        {KindIncus, KindExec},
+	"Command":      {KindIncus, KindExec},
+	"Triggers":     {KindExec},
+	"Expect":       {KindExec},
+	"Wait":         {KindExec},
+	"Timeout":      {KindExec},
+	"Alias":        {KindImage},
+	"Source":       {KindImage},
+	"Architecture": {KindImage},
+	"Properties":   {KindImage},
 }
 
 // Validate rejects a Resource that sets a field its own Kind doesn't
@@ -104,9 +96,6 @@ func Validate(r Resource) error {
 	if err := validateBackupTarget(r); err != nil {
 		return err
 	}
-	if err := validateDerivedFile(r); err != nil {
-		return err
-	}
 	if err := validateStack(r); err != nil {
 		return err
 	}
@@ -125,13 +114,13 @@ func Validate(r Resource) error {
 	if err := validateNetworkACL(r); err != nil {
 		return err
 	}
-	if err := validatePublish(r); err != nil {
-		return err
-	}
 	if err := validateHelper(r); err != nil {
 		return err
 	}
-	return validateOnImageChange(r)
+	if err := validateRunState(r); err != nil {
+		return err
+	}
+	return validateUpdate(r)
 }
 
 func kindAllowed(k Kind, owners []Kind) bool {

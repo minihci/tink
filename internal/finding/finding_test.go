@@ -83,10 +83,10 @@ func TestSeverity_Words(t *testing.T) {
 	}
 }
 
-// The one-line form is what join and the Headscale projection have always printed: severity, then the subject when there is one, then the detail. The
+// The one-line form is severity, then the subject when there is one, then the detail. The
 // reason is a key, not text for a person, and is not in it.
 func TestString_IsSeveritySubjectDetail(t *testing.T) {
-	if got, want := Errorf("a reason", "publish/whoami", "names no instance").String(), "error: publish/whoami: names no instance"; got != want {
+	if got, want := Errorf("a reason", "instance/web", "names no image").String(), "error: instance/web: names no image"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if got, want := Warnf("a reason", "", "nothing to render").String(), "warning: nothing to render"; got != want {

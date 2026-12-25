@@ -26,7 +26,7 @@ import (
 //     `apply` makes them, both through staleFor, so they cannot disagree. Anything not in the record is somebody else's and is never removed.
 //
 // What the record lists. The declared config keys with their values, the declared devices as whole blocks, the profile list of an instance and the rules of
-// an ACL. Not the keys tink writes itself (the stamps, the derived publish, site and derive stamps and the copy policy: other passes own those), not the
+// an ACL. Not the keys tink writes itself (the stamps and the copy policy: other passes own those), not the
 // snapshot keys a volume's backup block writes (the backup capability owns them, and `backup: none` deliberately leaves a schedule in place: see
 // reasonBackupNoneButSet), and not a volume's creation-only keys (initial.*), which Incus reads once and the update path never writes again.
 
@@ -60,7 +60,7 @@ const (
 
 // appliedInput is what the record of r is made from, and whether r is a kind that has one.
 func appliedInput(r Resource) (applied.Input, bool) {
-	in := applied.Input{Withhold: func(k string) bool { return r.SecretKeys[k] || secrets.SensitiveKey(k) }}
+	in := applied.Input{Withhold: func(k string) bool { return r.SecretKeys[k] || secrets.SensitiveKey(k) }, RunState: r.runState(), HealNone: r.HealNone}
 	switch r.Kind {
 	case KindInstance:
 		in.Config, in.Devices, in.Profiles = r.Config, r.Devices, r.Profiles

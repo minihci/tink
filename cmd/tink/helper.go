@@ -25,11 +25,11 @@ func newHelperCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "helper",
 		Short: "Look at the tink helper: the instance that runs tink's scheduled work next to the data",
-		Long: `The helper is an Incus instance that runs "tink daemon run" next to the data: the backup scheduler and the ingress
-reconcile. It publishes what it is doing as a config key on a storage volume that its instance points at (older helpers: on the instance
+		Long: `The helper is an Incus instance that runs "tink daemon run" next to the data: the backup scheduler and the job
+executor. It publishes what it is doing as a config key on a storage volume that its instance points at (older helpers: on the instance
 itself), and these commands read that back. See docs/helper.md.`,
 	}
-	cmd.AddCommand(newHelperInstallCmd(), newHelperUpgradeCmd(), newHelperRemoveCmd(), newHelperStatusCmd(), newHelperRemoteCmd(), newHelperJobsCmd(), newHelperLogCmd(), newHelperCancelCmd())
+	cmd.AddCommand(newHelperInstallCmd(), newHelperUpgradeCmd(), newHelperRemoveCmd(), newHelperStatusCmd(), newHelperRemoteCmd(), newHelperAlertsCmd(), newHelperJobsCmd(), newHelperLogCmd(), newHelperCancelCmd())
 	return cmd
 }
 
@@ -52,7 +52,7 @@ makes the older shape instead: the document on the helper's own instance config.
 It needs the host's API to be listening (core.https_address). How the helper reaches it is --api-via:
 
   auto     (the default) over the network when the helper's NIC is on a managed bridge that has an IPv4 address and the host's API listens there
-           (a wildcard such as ":8443", or exactly the bridge's address, which is what tink deploy sets); otherwise through a proxy device, with a note
+           (a wildcard such as ":8443", or exactly the bridge's address); otherwise through a proxy device, with a note
            saying why. Over the network the instance has no proxy device, and the "host" remote is registered at https://<bridge address>:<port>.
   network  as above, and an error saying what to change when it is not possible.
   proxy    a proxy device gives the helper the host's API on its own loopback (127.0.0.1:<port> in the instance), so the remote is registered there.
@@ -124,8 +124,13 @@ lifted, and the upgraded helper waited for.
   --binary FILE  replace only the tink binary in the instance (the way a development build is tried).
 
 If a job is still running after --drain-timeout (15 minutes), upgrade gives up and lifts the drain, rather than interrupt it; --force goes on
-anyway, and the interrupted job is marked failed and retried by its schedule. If the new helper does not come up, the old image is named so
-that "tink helper upgrade --image <it>" goes back.`,
+anyway, and the interrupted job is marked failed and retried by its schedule.
+
+An upgrade does not leave the server without a helper. Before anything is stopped, the new tink is tried against the helper's own start command:
+a --binary is run inside the running helper (as "version", and as the start command with --help, which starts nothing); for an --image, the start
+command is checked against this tink's own flags. A tink that fails that is refused, and the helper keeps running. If the new helper still does not
+stay up, the previous binary (or the previous image) is put back and started, the drain is lifted, and the error shows the end of the helper's
+console log.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if opts.Image == "" && opts.Binary == "" {
@@ -137,6 +142,7 @@ that "tink helper upgrade --image <it>" goes back.`,
 			if err != nil {
 				return fmt.Errorf("connecting to incus: %w", err)
 			}
+			opts.AcceptsStart = acceptsDaemonStart
 			return (&helper.Installer{Server: server, Out: cmd.OutOrStdout()}).Upgrade(opts)
 		},
 	}
@@ -149,6 +155,19 @@ that "tink helper upgrade --image <it>" goes back.`,
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "after the drain timeout, go on and interrupt the running job (it is retried by its schedule)")
 	cmd.Flags().DurationVar(&opts.Wait, "wait", 90*time.Second, "how long to wait for the upgraded helper to report in (negative: do not wait)")
 	return cmd
+}
+
+// acceptsDaemonStart says whether this tink accepts args as a helper's start command (`daemon run` and its flags): they are parsed with the real
+// command's flag set, and nothing is run. It is what an upgrade asks when it cannot try the new tink inside the helper (helper.UpgradeOptions.AcceptsStart).
+func acceptsDaemonStart(args []string) error {
+	cmd, rest, err := newRootCmd().Find(args)
+	if err != nil {
+		return err
+	}
+	if cmd.Name() != "run" || cmd.Parent() == nil || cmd.Parent().Name() != "daemon" {
+		return fmt.Errorf("the start command is not `tink daemon run`: %s", strings.Join(args, " "))
+	}
+	return cmd.ParseFlags(rest)
 }
 
 func newHelperRemoveCmd() *cobra.Command {
@@ -396,7 +415,7 @@ type helperJSON struct {
 }
 
 // helperFindingJSON is a finding as `tink helper status --json` prints it. The reason is the fixed phrase that names the kind of problem, safe to send
-// outside the site; the detail is for a person and may name volumes and files.
+// outside the server; the detail is for a person and may name volumes and files.
 type helperFindingJSON struct {
 	Severity string `json:"severity"`
 	Reason   string `json:"reason"`
@@ -433,6 +452,9 @@ func printHelperDetails(out io.Writer, r helper.Report, now time.Time) {
 	fmt.Fprintf(out, "  instance:    %s\n", r.Found.State)
 	if r.Found.StatusVolume != "" {
 		fmt.Fprintf(out, "  status on:   volume %s\n", r.Found.StatusVolume)
+	}
+	if end := r.Found.PausedUntil(now); !end.IsZero() {
+		fmt.Fprintf(out, "  paused:      until %s (%s left): the daemon reports what differs and puts nothing back; tink daemon resume ends it\n", end.Format("2006-01-02 15:04 MST"), roundAge(end.Sub(now)))
 	}
 	st := r.Status
 	if st == nil {
@@ -472,6 +494,7 @@ func printHelperDetails(out io.Writer, r helper.Report, now time.Time) {
 	default:
 		fmt.Fprintf(out, "  remotes:     %s\n", listOrNone(len(st.Remotes), func(i int) string { return st.Remotes[i].Name }))
 	}
+	fmt.Fprintf(out, "  alerts:      %s\n", alertsLine(st.Alerts))
 }
 
 func orDash(s string) string {
@@ -515,7 +538,7 @@ func sinceText(r observe.Record, now time.Time) string {
 }
 
 // printStates prints the states the daemon keeps besides the volumes' copies, which the skipped and failing lines above already say: one line each, what it
-// is, for which site, the state, the fixed reason when it is not converged, and since when.
+// is, the state, the fixed reason when it is not converged, and since when.
 func printStates(out io.Writer, st *helper.Status, now time.Time) {
 	var rest []observe.Record
 	for _, r := range st.States {
@@ -529,7 +552,7 @@ func printStates(out io.Writer, st *helper.Status, now time.Time) {
 	}
 	fmt.Fprintf(out, "  states:\n")
 	for _, r := range rest {
-		line := fmt.Sprintf("%s (%s): %s", r.Name(), observe.SiteName(r.Site), r.State)
+		line := fmt.Sprintf("%s: %s", r.Name(), r.State)
 		if r.Reason != "" {
 			line += " (" + r.Reason + ")"
 		}
@@ -549,6 +572,6 @@ func printEvents(out io.Writer, st *helper.Status, now time.Time) {
 		if !e.At.IsZero() {
 			when = fmt.Sprintf("%s (%s ago)", e.At.Format("2006-01-02 15:04 MST"), roundAge(now.Sub(e.At.Time)))
 		}
-		fmt.Fprintf(out, "    %s %s (%s), %s\n", e.Event, observe.Name(e.What, e.Resource, ""), observe.SiteName(e.Site), when)
+		fmt.Fprintf(out, "    %s %s, %s\n", e.Event, observe.Name(e.What, e.Resource, ""), when)
 	}
 }

@@ -116,62 +116,16 @@ func TestPlanOptionsCarryTheStackNameFromTheFullStack(t *testing.T) {
 	}
 }
 
-func TestLoadFile_StackNetwork(t *testing.T) {
-	rs, err := LoadFile(writeTemp(t, "kind: stack\nname: blog\nnetwork: own\nnetwork_pool: 203.0.113.0/24\nnetwork_prefix: 27\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rs) != 1 || rs[0].Network != StackNetworkOwn || rs[0].NetworkPool != "203.0.113.0/24" || rs[0].NetworkPrefix != 27 {
-		t.Errorf("got %+v", rs)
-	}
-	for name, c := range map[string]struct{ yaml, want string }{
-		"a value that is not own":        {"kind: stack\nname: a\nnetwork: lan0\n", `only value is "own"`},
-		"a pool with no network: own":    {"kind: stack\nname: a\nnetwork_pool: 10.0.0.0/8\n", "need network: own"},
-		"a prefix with no network: own":  {"kind: stack\nname: a\nnetwork_prefix: 24\n", "need network: own"},
-		"a pool that is not a range":     {"kind: stack\nname: a\nnetwork: own\nnetwork_pool: nowhere\n", "not an IPv4 range"},
-		"a pool with host bits":          {"kind: stack\nname: a\nnetwork: own\nnetwork_pool: 10.1.2.3/8\n", "host bits"},
-		"a prefix longer than a /29":     {"kind: stack\nname: a\nnetwork: own\nnetwork_prefix: 30\n", "between"},
-		"a prefix shorter than the pool": {"kind: stack\nname: a\nnetwork: own\nnetwork_pool: 10.0.0.0/16\nnetwork_prefix: 8\n", "between"},
-		"network_pool on an instance":    {"kind: instance\nname: a\nimage: x\nnetwork_pool: 10.0.0.0/8\n", "NetworkPool"},
-	} {
-		if _, err := LoadFile(writeTemp(t, c.yaml)); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: err = %v, want it to contain %q", name, err, c.want)
-		}
-	}
-}
-
-// A stack's egress is a word, and on a network-acl the same key is the list of rules: each kind reads its own, and the other is a load error.
-func TestLoadFile_StackEgress(t *testing.T) {
-	for _, mode := range []string{"open", "none"} {
-		rs, err := LoadFile(writeTemp(t, "kind: stack\nname: blog\nnetwork: own\negress: "+mode+"\n"))
-		if err != nil {
-			t.Fatalf("egress: %s: %v", mode, err)
-		}
-		if len(rs) != 1 || rs[0].EgressMode != mode || rs[0].Egress != nil {
-			t.Errorf("egress: %s: got %+v", mode, rs)
-		}
-	}
-	if rs, err := LoadFile(writeTemp(t, "kind: stack\nname: blog\nnetwork: own\n")); err != nil || rs[0].EgressMode != "" {
-		t.Errorf("no egress is the empty mode, which derive reads as none: %v %+v", err, rs)
-	}
-	// the ACL's list is as it was, an empty one included
+// An ACL's egress is the list of rules, and an empty list is declared and empty.
+func TestLoadFile_ACLEgressList(t *testing.T) {
 	acl, err := LoadFile(writeTemp(t, "kind: network-acl\nname: a\negress: []\ningress:\n  - action: allow\n    protocol: tcp\n    destination_port: \"80\"\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if acl[0].Egress == nil || len(acl[0].Egress) != 0 || acl[0].EgressMode != "" || len(acl[0].Ingress) != 1 {
+	if acl[0].Egress == nil || len(acl[0].Egress) != 0 || len(acl[0].Ingress) != 1 {
 		t.Errorf("an ACL's egress: [] is declared and empty: %+v", acl[0])
 	}
-	for name, c := range map[string]struct{ yaml, want string }{
-		"a value that is not understood": {"kind: stack\nname: a\nnetwork: own\negress: internet\n", "is not understood"},
-		"egress with no network: own":    {"kind: stack\nname: a\negress: open\n", "egress needs network: own"},
-		"a word on a network-acl":        {"kind: network-acl\nname: a\negress: open\n", "EgressMode"},
-		"rules on a stack":               {"kind: stack\nname: a\nnetwork: own\negress:\n  - action: allow\n", "Egress"},
-		"a word on an instance":          {"kind: instance\nname: a\nimage: x\negress: open\n", "EgressMode"},
-		"a mapping":                      {"kind: stack\nname: a\nnetwork: own\negress: {to: anywhere}\n", "must be a list of rules"},
-	} {
-		if _, err := LoadFile(writeTemp(t, c.yaml)); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: err = %v, want it to contain %q", name, err, c.want)
-		}
+	if _, err := LoadFile(writeTemp(t, "kind: network-acl\nname: a\negress:\n  - action: allow\n    no_such_field: x\n")); err == nil {
+		t.Error("an unknown field of an egress rule is a load error")
 	}
 }

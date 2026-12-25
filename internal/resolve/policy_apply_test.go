@@ -13,7 +13,7 @@ import (
 )
 
 func instRes(policy string) Resource {
-	return Resource{Kind: KindInstance, Name: "x", OnImageChange: policy}
+	return Resource{Kind: KindInstance, Name: "x", Update: policy}
 }
 
 var (
@@ -40,19 +40,19 @@ func TestDecideInstance(t *testing.T) {
 
 		{"report + drift: blocked", "", nil, drift, preflight{}, ActionBlocked, "nothing on this instance is changed", ""},
 		{"report + drift + config change: config withheld", "", changes, drift, preflight{}, ActionBlocked, "withheld", ""},
-		{"explicit report is the same as the default", OnImageChangeReport, nil, drift, preflight{}, ActionBlocked, "", ""},
+		{"explicit report is the same as the default", UpdateReport, nil, drift, preflight{}, ActionBlocked, "", ""},
 		{"report + unverified: warning only, proceeds (C)", "", changes, unverified, preflight{}, ActionUpdate, "", "could not verify"},
 
-		{"ignore + drift: config still applies", OnImageChangeIgnore, changes, drift, preflight{}, ActionUpdate, "", "ignored"},
-		{"ignore + drift, nothing else: converged", OnImageChangeIgnore, nil, drift, preflight{}, ActionNone, "", "ignored"},
-		{"ignore + unverified: warning only", OnImageChangeIgnore, nil, unverified, preflight{}, ActionNone, "", "could not verify"},
+		{"ignore + drift: config still applies", UpdateIgnore, changes, drift, preflight{}, ActionUpdate, "", "ignored"},
+		{"ignore + drift, nothing else: converged", UpdateIgnore, nil, drift, preflight{}, ActionNone, "", "ignored"},
+		{"ignore + unverified: warning only", UpdateIgnore, nil, unverified, preflight{}, ActionNone, "", "could not verify"},
 
-		{"rebuild + drift: would rebuild", OnImageChangeRebuild, changes, drift, preflight{}, ActionRebuild, "", ""},
-		{"rebuild + drift + failed preflight: blocked", OnImageChangeRebuild, nil, drift, preflight{Findings: []finding.Finding{finding.Errorf(reasonSnapshotsExist, "", "has instance snapshots")}}, ActionBlocked, "has instance snapshots", ""},
-		{"rebuild + unverified: blocked, never rebuild blind (C)", OnImageChangeRebuild, nil, unverified, preflight{}, ActionBlocked, "will not act on an image it cannot verify", ""},
-		{"rebuild + unverified + config change: also withheld", OnImageChangeRebuild, changes, unverified, preflight{}, ActionBlocked, "withheld", ""},
-		{"rebuild + no drift: nothing to do", OnImageChangeRebuild, nil, imageCheck{}, preflight{}, ActionNone, "", ""},
-		{"rebuild + preflight warnings are surfaced", OnImageChangeRebuild, nil, drift, preflight{Findings: []finding.Finding{finding.Warnf(reasonRebuildImageUnsized, "", "could not size the image")}}, ActionRebuild, "", "could not size"},
+		{"rebuild + drift: would rebuild", UpdateRebuild, changes, drift, preflight{}, ActionRebuild, "", ""},
+		{"rebuild + drift + failed preflight: blocked", UpdateRebuild, nil, drift, preflight{Findings: []finding.Finding{finding.Errorf(reasonSnapshotsExist, "", "has instance snapshots")}}, ActionBlocked, "has instance snapshots", ""},
+		{"rebuild + unverified: blocked, never rebuild blind (C)", UpdateRebuild, nil, unverified, preflight{}, ActionBlocked, "will not act on an image it cannot verify", ""},
+		{"rebuild + unverified + config change: also withheld", UpdateRebuild, changes, unverified, preflight{}, ActionBlocked, "withheld", ""},
+		{"rebuild + no drift: nothing to do", UpdateRebuild, nil, imageCheck{}, preflight{}, ActionNone, "", ""},
+		{"rebuild + preflight warnings are surfaced", UpdateRebuild, nil, drift, preflight{Findings: []finding.Finding{finding.Warnf(reasonRebuildImageUnsized, "", "could not size the image")}}, ActionRebuild, "", "could not size"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -204,7 +204,7 @@ func TestApplyLevelsReportsEveryFailureOfALevel(t *testing.T) {
 
 // ---- validation and parsing
 
-func TestValidateOnImageChange(t *testing.T) {
+func TestValidateUpdate(t *testing.T) {
 	pinned := "ghcr:home-assistant/home-assistant:2026.9.4@sha256:aa"
 	ok := func(r Resource) {
 		t.Helper()
@@ -219,24 +219,24 @@ func TestValidateOnImageChange(t *testing.T) {
 		}
 	}
 	ok(Resource{Kind: KindInstance, Name: "x"})
-	ok(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeReport})
-	ok(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeIgnore, Image: "ghcr:a/b:tag"})
-	ok(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild, Image: pinned})
-	ok(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild, Image: pinned, SnapshotVolumes: true})
+	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateReport})
+	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateIgnore, Image: "ghcr:a/b:tag"})
+	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned})
+	ok(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, Snapshot: true})
 
-	bad(Resource{Kind: KindInstance, Name: "x", OnImageChange: "yolo"}, "on_image_change must be")
-	bad(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild, Image: "ghcr:a/b:2026.9.4"}, "digest-pinned")
-	bad(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild}, "requires an image")
-	bad(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild, Image: pinned, VM: true}, "does not support VMs")
-	bad(Resource{Kind: KindInstance, Name: "x", OnImageChange: OnImageChangeRebuild, Image: pinned, Config: map[string]string{"snapshots.schedule": "@daily"}}, "snapshots.schedule")
-	bad(Resource{Kind: KindInstance, Name: "x", SnapshotVolumes: true}, "only applies with on_image_change: rebuild")
-	bad(Resource{Kind: KindProfile, Name: "p", OnImageChange: OnImageChangeReport}, "does not use field")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: "yolo"}, "update must be")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: "ghcr:a/b:2026.9.4"}, "digest-pinned")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild}, "requires an image")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, VM: true}, "does not support VMs")
+	bad(Resource{Kind: KindInstance, Name: "x", Update: UpdateRebuild, Image: pinned, Config: map[string]string{"snapshots.schedule": "@daily"}}, "snapshots.schedule")
+	bad(Resource{Kind: KindInstance, Name: "x", Snapshot: true}, "only applies with update: rebuild")
+	bad(Resource{Kind: KindProfile, Name: "p", Update: UpdateReport}, "does not use field")
 }
 
-func TestLoadFileParsesOnImageChangeFields(t *testing.T) {
+func TestLoadFileParsesUpdateFields(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tink.yaml")
-	doc := "kind: instance\nname: ha\nimage: ghcr:home-assistant/home-assistant:2026.9.4@sha256:aa\non_image_change: rebuild\nsnapshot_volumes: true\n---\nkind: instance\nname: plain\n"
+	doc := "kind: instance\nname: ha\nimage: ghcr:home-assistant/home-assistant:2026.9.4@sha256:aa\nupdate: rebuild\nsnapshot: true\n---\nkind: instance\nname: plain\n"
 	if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestLoadFileParsesOnImageChangeFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rs) != 2 || rs[0].OnImageChange != OnImageChangeRebuild || !rs[0].SnapshotVolumes {
+	if len(rs) != 2 || rs[0].Update != UpdateRebuild || !rs[0].Snapshot {
 		t.Fatalf("parsed %+v", rs)
 	}
-	if rs[1].OnImageChange != "" || rs[1].onImageChangePolicy() != OnImageChangeReport {
+	if rs[1].Update != "" || rs[1].onImageChangePolicy() != UpdateReport {
 		t.Errorf("default policy should be report, got %q", rs[1].onImageChangePolicy())
 	}
 }
@@ -280,18 +280,18 @@ func TestApplyLevelsStopsBetweenLevelsWhenTheContextIsCancelled(t *testing.T) {
 	}
 }
 
-// Confirmed drift is a warning with the reason ReasonImageDrift, not a blocker: what blocks under on_image_change: report is a separate error, so the
+// Confirmed drift is a warning with the reason ReasonImageDrift, not a blocker: what blocks under update: report is a separate error, so the
 // drift line and the blocked line are two findings. Under ignore the drift is reported once, as a warning that says it is ignored, not as drift.
 func TestDecideInstance_DriftIsAWarningWithItsReason(t *testing.T) {
 	chk := imageCheck{Drift: []string{"image: alias \"x\" moved"}}
-	p := decideInstance(instRes(OnImageChangeReport), nil, chk, preflight{})
+	p := decideInstance(instRes(UpdateReport), nil, chk, preflight{})
 	if len(p.Drift()) != 1 || p.Drift()[0].Severity != finding.Warning || p.Drift()[0].Reason != ReasonImageDrift {
 		t.Errorf("drift = %+v", p.Drift())
 	}
 	if len(p.Blocked()) != 1 || p.Blocked()[0].Severity != finding.Error || p.Blocked()[0].Reason == ReasonImageDrift {
 		t.Errorf("blocked = %+v", p.Blocked())
 	}
-	p = decideInstance(instRes(OnImageChangeIgnore), nil, chk, preflight{})
+	p = decideInstance(instRes(UpdateIgnore), nil, chk, preflight{})
 	if len(p.Drift()) != 0 || len(p.Warnings()) != 1 || p.Warnings()[0].Reason != reasonImageDriftIgnored {
 		t.Errorf("ignored: drift %+v, warnings %+v", p.Drift(), p.Warnings())
 	}

@@ -74,7 +74,7 @@ A remote the client configuration defines under the same name **always wins** (a
 image of the **server's** architecture, not the machine's own: an arm64 laptop planning against an amd64 server gets the answer the server would, and nothing has to be installed on
 the client. It reaches the registry as the login written into the remote's URL says (`https://user:password@host`), else as the container-registry login of whoever runs tink (the Docker config `docker login` writes; only when there is none, the `auth.json` that
 `skopeo login` and Podman write, or `$REGISTRY_AUTH_FILE`), else anonymously. A registry that cannot be reached, or an image it does not have, is reported against that image, and an instance set to
-`on_image_change: rebuild` is blocked on an image it cannot verify; `--offline` skips the lookups on purpose. The same goes for a rebuild's image: the server is told to pull it, so none of
+`update: rebuild` is blocked on an image it cannot verify; `--offline` skips the lookups on purpose. The same goes for a rebuild's image: the server is told to pull it, so none of
 it passes through the client either.
 
 A private registry can also be reached through a remote's **credentials helper** (`incus remote add --credentials-helper`, a program in the Docker credential-helper protocol), and tink
@@ -87,7 +87,6 @@ the remote, with what the helper said, and the registry is not then asked anonym
 
 | Command or resource | Why | What happens |
 |---|---|---|
-| `tink deploy` | It provisions the machine it runs on (instances, registries, the daemon's own configuration). | Refuses, naming the remote. |
 | `tink daemon run` | It is a client of the server like any other command. | Works under a remote; that is how the helper runs, as a client of its own host. |
 | `kind: incus` resources | They are argv for the **local** `incus` CLI, often with local paths, against that CLI's own default remote, which is not the remote tink was told to manage. | The resource is **BLOCKED** with the reason; the rest of the stack plans and applies. |
 

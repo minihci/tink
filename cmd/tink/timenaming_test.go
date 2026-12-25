@@ -153,7 +153,6 @@ func TestNoJSONFieldOrStampKeyIsABareTimeWord(t *testing.T) {
 // it, with the format it comes from; a key that is not here is tink's own and has no underscore.
 var externalKeys = map[string]map[string]string{
 	"internal/imageconfig/imageconfig.go": {"access_token": "the token response of a container registry's token service"},
-	"internal/mesh/headscale/users.go":    {"display_name": "the Headscale REST API's user object"},
 }
 
 // underscoreKeyProblems parses one Go source file and lists the JSON field names with an underscore that are not a key of another
@@ -196,7 +195,7 @@ func TestTheUnderscoreCheckSeesAnUnderscoreKey(t *testing.T) {
 	good := map[string]string{
 		"a hyphen":             "package p\ntype T struct {\n\tA string `json:\"last-job,omitempty\"`\n}\n",
 		"the external key":     "package p\ntype T struct {\n\tA string `json:\"access_token\"`\n}\n",
-		"a field with no name": "package p\ntype T struct {\n\tLast_job string\n\tB string `json:\"-\"`\n\tC string `yaml:\"on_image_change\"`\n}\n",
+		"a field with no name": "package p\ntype T struct {\n\tLast_job string\n\tB string `json:\"-\"`\n\tC string `yaml:\"update\"`\n}\n",
 	}
 	for name, src := range good {
 		if got, err := underscoreKeyProblems(name+".go", src, ext); err != nil || len(got) != 0 {
@@ -272,9 +271,9 @@ func TestTheDocumentsTinkWritesHaveNoUnderscoreKeys(t *testing.T) {
 		States: []observe.Record{
 			{What: "backup", Resource: "lib", State: "skipped", Reason: "x", Since: when},
 			{What: "backup", Resource: "lib", Target: "t", State: "failing", Reason: "r", Since: when, FailedAt: when, Failures: 2},
-			{What: "derived", Resource: "ingress-routes", Site: "s", State: "failing", Reason: "r", Since: when},
+			{What: "drift", Resource: "web/app", State: "failing", Reason: "r", Since: when},
 		},
-		Events:  []observe.Event{{Event: "healed", What: "derived", Resource: "ingress-routes", Site: "s", At: when}},
+		Events:  []observe.Event{{Event: "healed", What: "drift", Resource: "web/app", At: when}},
 		LastJob: &helper.LastJob{ID: "j", State: "failed", FinishedAt: when}, Running: 1, Queued: 2, Draining: true,
 		Remotes: []helper.Remote{{Name: "host", Addr: "https://192.0.2.10:8443", Project: "default"}}}
 	stored, err := helper.Encode(status)

@@ -42,17 +42,14 @@ type yamlResource struct {
 	Address     string `yaml:"address"`
 	Fingerprint string `yaml:"fingerprint"`
 
-	// Network and network-ACL (Description), network-only (AllowDisruption) -- see Resource.Description and Resource.AllowDisruption.
-	Description     string `yaml:"description"`
-	AllowDisruption bool   `yaml:"allow_disruption"`
+	// Network and network-ACL (Description), network-only (Disruptive) -- see Resource.Description and Resource.Disruptive.
+	Description string `yaml:"description"`
+	Disruptive  bool   `yaml:"disruptive"`
 
 	// Network-ACL-only -- see Resource.Ingress. Incus's own rule type, so a rule pastes in from `incus network acl show` unchanged and an unknown
 	// rule field is as much a load error as an unknown resource field.
 	Ingress []api.NetworkACLRule `yaml:"ingress"`
-	Egress  yamlEgress           `yaml:"egress"` // a list of rules on a network-ACL, a word on a stack -- see yamlEgress
-
-	// DeriveIngress -- see Resource.DeriveIngress.
-	DeriveIngress bool `yaml:"derive_ingress"`
+	Egress  []api.NetworkACLRule `yaml:"egress"`
 
 	// Storage-volume-only -- see backupext.VolumeBackup.
 	Backup *yamlBackup `yaml:"backup"`
@@ -67,37 +64,29 @@ type yamlResource struct {
 	// Stack-only (see ownership.go): "explicit" (the default) or "adopt-on-apply".
 	Ownership string `yaml:"ownership"`
 
-	// Stack-only (see site.go): the site the stack belongs to.
-	Site string `yaml:"site"`
-
-	// Publish-only (see publish.go).
-	Offer string   `yaml:"offer"`
-	Allow []string `yaml:"allow"`
-
 	// Helper-only (see helperkind.go).
 	Network  string   `yaml:"network"`
 	Timezone string   `yaml:"timezone"`
 	Remotes  []string `yaml:"remotes"`
 	Authz    string   `yaml:"authz"`
 
-	// Stack-only -- see Resource.NetworkPool.
-	NetworkPool   string `yaml:"network_pool"`
-	NetworkPrefix int    `yaml:"network_prefix"`
-
-	Derive string `yaml:"derive"` // file-only -- see Resource.Derive
-	// File-only, with derive -- see Resource.AdoptExisting.
-	AdoptExisting bool   `yaml:"adopt_existing"`
-	AllowEmpty    bool   `yaml:"allow_empty"`
-	Seed          bool   `yaml:"seed"` // file-only -- see Resource.Seed
-	Content       string `yaml:"content"`
-	SourcePath    string `yaml:"source_path"` // read at load time, relative to this YAML file's own directory
+	Seed    bool   `yaml:"seed"` // file-only -- see Resource.Seed
+	Content string `yaml:"content"`
+	From    string `yaml:"from"` // read at load time, relative to this YAML file's own directory
 
 	// Shared between File and Instance -- see Resource.Restart's own doc
 	// comment.
 	Restart bool `yaml:"restart"`
 
-	OnImageChange   string `yaml:"on_image_change"`
-	SnapshotVolumes bool   `yaml:"snapshot_volumes"`
+	Update   string `yaml:"update"`
+	Snapshot bool   `yaml:"snapshot"`
+
+	// Instance-only: "running" (the default) or "stopped" -- see Resource.State.
+	State string `yaml:"state"`
+	// The kinds the daemon corrects: the opt-out, with its reason -- see Resource.HealNone.
+	Heal *struct {
+		None string `yaml:"none"`
+	} `yaml:"heal"`
 
 	// Incus-only. Both are argv for the incus binary, e.g. `command: [image,
 	// import, /path/to.qcow2, --alias, haos-x86-64]` -- never a shell
@@ -111,21 +100,21 @@ type yamlResource struct {
 	Command  []string `yaml:"command"`
 	Triggers []string `yaml:"triggers"`
 
-	// Exec-only, the third guard: see Resource.CheckOutput.
-	CheckOutput *struct {
+	// Exec-only, the third guard: see Resource.Expect.
+	Expect *struct {
 		Command []string `yaml:"command"`
 		Equals  string   `yaml:"equals"`
-	} `yaml:"check_output"`
+	} `yaml:"expect"`
 
 	// Exec-only. A duration string (e.g. "45s"), parsed below -- see
-	// Resource.AgentTimeout's own doc comment for why this is one
+	// Resource.Wait's own doc comment for why this is one
 	// duration rather than separate attempts/delay fields.
-	AgentTimeout string `yaml:"agent_timeout"`
+	Wait string `yaml:"wait"`
 
 	// Exec-only. A duration string: how long one guest command may run. See Resource.Timeout.
 	Timeout string `yaml:"timeout"`
 
-	// Image-only. Source is read at load time like SourcePath above --
+	// Image-only. Source is read at load time like From above --
 	// relative to this YAML file's own directory. Architecture defaults
 	// to "x86_64" when left empty. Properties is its own field (not
 	// Config above) since an image has no "config" concept in Incus at
@@ -191,30 +180,6 @@ type yamlVerify struct {
 	}
 }
 
-// yamlEgress is a document's `egress:`. On a network-ACL it is the list of egress rules (Incus's own rule type, read strictly like the ingress list); on a
-// stack it is a word, what the stack's apps may send out (Resource.EgressMode). Which one it is follows from the node, and validation then checks that the
-// kind may have it.
-type yamlEgress struct {
-	Rules []api.NetworkACLRule
-	Word  string
-}
-
-func (e *yamlEgress) UnmarshalYAML(node *yaml.Node) error {
-	switch node.Kind {
-	case yaml.ScalarNode:
-		return node.Decode(&e.Word)
-	case yaml.SequenceNode:
-		// Load with WithKnownFields, as the ingress list is decoded: an unknown rule field is a load error.
-		rules := []api.NetworkACLRule{}
-		if err := node.Load(&rules, yaml.WithKnownFields()); err != nil {
-			return err
-		}
-		e.Rules = rules
-		return nil
-	}
-	return fmt.Errorf("line %d: egress must be a list of rules (a network-acl) or a word (a stack)", node.Line)
-}
-
 func (v *yamlVerify) UnmarshalYAML(node *yaml.Node) error {
 	switch node.Kind {
 	case yaml.ScalarNode:
@@ -270,7 +235,6 @@ func LoadFiles(paths []string) ([]Resource, error) {
 	resources, err := loadFiles(paths)
 	if err == nil {
 		applyStackProject(resources) // the stack's own project, if it names one, for every resource that names none
-		applyStackSite(resources)    // and the stack's site, stamped on the instances the join reads across stacks
 	}
 	return resources, err
 }
@@ -291,7 +255,7 @@ func loadFiles(paths []string) ([]Resource, error) {
 }
 
 // LoadFile parses one multi-document YAML file into a list of Resources.
-// A file resource's source_path is read now, relative to this YAML
+// A file resource's `from:` is read now, relative to this YAML
 // file's own directory -- matching Terraform's own ${path.module}
 // convention for the same problem.
 func LoadFile(path string) ([]Resource, error) {
@@ -304,16 +268,24 @@ func LoadFile(path string) ([]Resource, error) {
 	dir := filepath.Dir(path)
 	var resources []Resource
 	dec := yaml.NewDecoder(f)
-	// A field tink does not know is an error, not something to skip: a misspelled key, a wrongly
-	// indented block, or a field from a newer tink would otherwise be dropped silently and the stack
-	// would converge without it (an app started without its secret, a volume without its backup).
-	dec.KnownFields(true)
 	for {
-		var doc yamlResource
-		if err := dec.Decode(&doc); err != nil {
+		// Each document is read as a node first, so that a kind or a key that was removed is answered with what replaced it (retired.go) before
+		// the strict decode would call it unknown.
+		var node yaml.Node
+		if err := dec.Decode(&node); err != nil {
 			if errors.Is(err, io.EOF) {
 				break
 			}
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := checkRetired(&node); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		// A field tink does not know is an error, not something to skip: a misspelled key, a wrongly
+		// indented block, or a field from a newer tink would otherwise be dropped silently and the stack
+		// would converge without it (an app started without its secret, a volume without its backup).
+		var doc yamlResource
+		if err := node.Load(&doc, yaml.WithKnownFields()); err != nil {
 			if strings.Contains(err.Error(), "not found in type") {
 				return nil, fmt.Errorf("%s: %w (tink rejects fields it does not know instead of ignoring them: check the spelling and the indentation, and that this tink is new enough)", path, err)
 			}
@@ -344,14 +316,14 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 	}
 
 	content := d.Content
-	if d.SourcePath != "" {
+	if d.From != "" {
 		if d.Content != "" {
-			return Resource{}, fmt.Errorf("resource %q: content and source_path are mutually exclusive", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: content: and from: are mutually exclusive", d.Name)
 		}
-		src := filepath.Join(dir, d.SourcePath)
+		src := filepath.Join(dir, d.From)
 		data, err := os.ReadFile(src)
 		if err != nil {
-			return Resource{}, fmt.Errorf("resource %q: reading source_path: %w", d.Name, err)
+			return Resource{}, fmt.Errorf("resource %q: reading the file that from: names: %w", d.Name, err)
 		}
 		content = string(data)
 	}
@@ -369,34 +341,34 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 			return Resource{}, fmt.Errorf("resource %q: kind exec requires command", d.Name)
 		}
 		guards := 0
-		for _, set := range []bool{len(d.Check) > 0, d.CheckOutput != nil, len(d.Triggers) > 0} {
+		for _, set := range []bool{len(d.Check) > 0, d.Expect != nil, len(d.Triggers) > 0} {
 			if set {
 				guards++
 			}
 		}
 		if guards == 0 {
-			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, check_output or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.CheckOutput's and Resource.Triggers' own doc comments", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: kind exec requires one of check, expect or triggers, to answer \"was this already done\" -- see Resource.Check's, Resource.Expect's and Resource.Triggers' own doc comments", d.Name)
 		}
 		if guards > 1 {
-			return Resource{}, fmt.Errorf("resource %q: kind exec check, check_output and triggers are mutually exclusive -- a check re-derives convergence from live reality every time, triggers only when no such check can be written at all", d.Name)
+			return Resource{}, fmt.Errorf("resource %q: kind exec check, expect and triggers are mutually exclusive -- a check re-derives convergence from live reality every time, triggers only when no such check can be written at all", d.Name)
 		}
-		if d.CheckOutput != nil && (len(d.CheckOutput.Command) == 0 || d.CheckOutput.Equals == "") {
-			return Resource{}, fmt.Errorf("resource %q: check_output requires both command and equals", d.Name)
+		if d.Expect != nil && (len(d.Expect.Command) == 0 || d.Expect.Equals == "") {
+			return Resource{}, fmt.Errorf("resource %q: expect requires both command and equals", d.Name)
 		}
-		if d.AgentTimeout != "" {
+		if d.Wait != "" {
 			var err error
-			agentTimeout, err = time.ParseDuration(d.AgentTimeout)
+			agentTimeout, err = time.ParseDuration(d.Wait)
 			if err != nil {
-				return Resource{}, fmt.Errorf("resource %q: agent_timeout: %w", d.Name, err)
+				return Resource{}, fmt.Errorf("resource %q: wait: %w", d.Name, err)
 			}
 			// time.ParseDuration accepts a negative string ("-5s") without
 			// complaint, but agentRetry's own <= 0 check treats zero and
 			// negative identically ("use the default") -- silently, which
-			// would swallow a typo (a stray "-") as if agent_timeout had
+			// would swallow a typo (a stray "-") as if wait: had
 			// never been set at all instead of reporting it as the invalid
 			// value it actually is.
 			if agentTimeout < 0 {
-				return Resource{}, fmt.Errorf("resource %q: agent_timeout: must not be negative, got %s", d.Name, d.AgentTimeout)
+				return Resource{}, fmt.Errorf("resource %q: wait: must not be negative, got %s", d.Name, d.Wait)
 			}
 		}
 		if d.Timeout != "" {
@@ -409,8 +381,8 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 				return Resource{}, fmt.Errorf("resource %q: timeout: must not be negative, got %s", d.Name, d.Timeout)
 			}
 		}
-	} else if d.AgentTimeout != "" {
-		return Resource{}, fmt.Errorf("resource %q: agent_timeout is exec-only", d.Name)
+	} else if d.Wait != "" {
+		return Resource{}, fmt.Errorf("resource %q: wait: is exec-only", d.Name)
 	} else if d.Timeout != "" {
 		return Resource{}, fmt.Errorf("resource %q: timeout is exec-only", d.Name)
 	}
@@ -427,71 +399,71 @@ func (d yamlResource) toResource(dir string) (Resource, error) {
 		}
 	}
 
+	healNone := ""
+	if d.Heal != nil {
+		if strings.TrimSpace(d.Heal.None) == "" {
+			return Resource{}, fmt.Errorf("resource %q: heal: none needs a reason (heal: {none: why the daemon should leave this alone})", d.Name)
+		}
+		healNone = d.Heal.None
+	}
+
 	return Resource{
-		Kind:            kind,
-		Name:            d.Name,
-		Project:         d.Project,
-		DependsOn:       d.DependsOn,
-		Image:           d.Image,
-		Profiles:        d.Profiles,
-		VM:              d.VM,
-		Ephemeral:       d.Ephemeral,
-		Pool:            d.Pool,
-		Location:        d.Location,
-		Engine:          d.Engine,
-		Remote:          d.Remote,
-		Address:         d.Address,
-		Fingerprint:     d.Fingerprint,
-		Backup:          d.Backup.toVolumeBackup(),
-		Defaults:        d.Defaults.toStackDefaults(),
-		Description:     d.Description,
-		AllowDisruption: d.AllowDisruption,
-		Ingress:         d.Ingress,
-		Egress:          d.Egress.Rules,
-		EgressMode:      d.Egress.Word,
-		DeriveIngress:   d.DeriveIngress,
-		Config:          d.Config,
-		Devices:         d.Devices,
-		Instance:        d.Instance,
-		Ownership:       d.Ownership,
-		Site:            d.Site,
-		Offer:           d.Offer,
-		Allow:           d.Allow,
-		Network:         d.Network,
-		NetworkPool:     d.NetworkPool,
-		NetworkPrefix:   d.NetworkPrefix,
-		Timezone:        d.Timezone,
-		Remotes:         d.Remotes,
-		Authz:           d.Authz,
-		Path:            d.Path,
-		Derive:          d.Derive,
-		AdoptExisting:   d.AdoptExisting,
-		AllowEmpty:      d.AllowEmpty,
-		Seed:            d.Seed,
-		Content:         content,
-		Restart:         d.Restart,
-		OnImageChange:   d.OnImageChange,
-		SnapshotVolumes: d.SnapshotVolumes,
-		Check:           d.Check,
-		Command:         d.Command,
-		Triggers:        d.Triggers,
-		CheckOutput:     checkOutputOf(d.CheckOutput),
-		AgentTimeout:    agentTimeout,
-		Timeout:         timeout,
-		Alias:           d.Alias,
-		Source:          source,
-		Architecture:    architecture,
-		Properties:      d.Properties,
+		Kind:         kind,
+		Name:         d.Name,
+		Project:      d.Project,
+		DependsOn:    d.DependsOn,
+		Image:        d.Image,
+		Profiles:     d.Profiles,
+		VM:           d.VM,
+		Ephemeral:    d.Ephemeral,
+		Pool:         d.Pool,
+		Location:     d.Location,
+		Engine:       d.Engine,
+		Remote:       d.Remote,
+		Address:      d.Address,
+		Fingerprint:  d.Fingerprint,
+		Backup:       d.Backup.toVolumeBackup(),
+		Defaults:     d.Defaults.toStackDefaults(),
+		Description:  d.Description,
+		Disruptive:   d.Disruptive,
+		Ingress:      d.Ingress,
+		Egress:       d.Egress,
+		Config:       d.Config,
+		Devices:      d.Devices,
+		Instance:     d.Instance,
+		Ownership:    d.Ownership,
+		Network:      d.Network,
+		Timezone:     d.Timezone,
+		Remotes:      d.Remotes,
+		Authz:        d.Authz,
+		Path:         d.Path,
+		Seed:         d.Seed,
+		Content:      content,
+		Restart:      d.Restart,
+		Update:       d.Update,
+		Snapshot:     d.Snapshot,
+		State:        d.State,
+		HealNone:     healNone,
+		Check:        d.Check,
+		Command:      d.Command,
+		Triggers:     d.Triggers,
+		Expect:       checkOutputOf(d.Expect),
+		Wait:         agentTimeout,
+		Timeout:      timeout,
+		Alias:        d.Alias,
+		Source:       source,
+		Architecture: architecture,
+		Properties:   d.Properties,
 	}, nil
 }
 
-// checkOutputOf turns the parsed check_output block into the Resource's OutputCheck, or nil when there is none.
+// checkOutputOf turns the parsed expect block into the Resource's Expectation, or nil when there is none.
 func checkOutputOf(c *struct {
 	Command []string `yaml:"command"`
 	Equals  string   `yaml:"equals"`
-}) *OutputCheck {
+}) *Expectation {
 	if c == nil {
 		return nil
 	}
-	return &OutputCheck{Command: c.Command, Equals: c.Equals}
+	return &Expectation{Command: c.Command, Equals: c.Equals}
 }

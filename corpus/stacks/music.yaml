@@ -1,0 +1,56 @@
+# The stack "music": Music Assistant. Imported with `tink compose import` from a compose file made of the corpus page
+# (corpus/music-assistant); the lines marked "server:" were written by hand (blog.yaml says what the network lines are for). The page
+# calls host networking, or a network interface directly on the players' network, "mandatory": the server must be on the same layer 2
+# network as its players, and hands them its own address to stream from. The importer refuses it (docs/docker-to-tink.md). The stack
+# leaves it out, so the web UI runs on the stack's bridge, players cannot reach the stream port (8097) and discovery is not measured
+# (README.md). The page's media mount (a host library, read-only) and its `${USERDIR:-$HOME}` data path are left out: the fixture has no
+# library.
+kind: stack
+name: music
+project: corpus-music                     # server: a project of its own
+---
+kind: project                             # server
+name: corpus-music
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: music-acl
+description: "nothing outside the bridge reaches Music Assistant; it may call out (to its music providers)"
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: music0
+description: the music stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: music-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: allow
+---
+kind: storage-volume
+name: music-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: music-assistant
+image: ghcr.io/music-assistant/server:latest
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+  environment.LOG_LEVEL: info
+devices:
+  eth0: {type: nic, name: eth0, network: music0}   # server
+  proxy0: {type: proxy, connect: "tcp:127.0.0.1:8095", listen: "tcp:127.0.0.1:8095"}   # server: the loopback address only
+  volume0:
+    type: disk
+    path: /data/
+    pool: default
+    source: music-data

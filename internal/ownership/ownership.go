@@ -14,20 +14,18 @@
 // it was copied from, so a stamp that says only "stack lab" would be read as true of the copy too. Comparing the stamp's address with the object's real
 // one is what tells the original from its copy (Classify), and everything that acts on an object because of a stamp acts only when they match.
 //
-// The package is also the one place that says what class a key under user.tink. is (ClassOf; the issue behind it is #306). There are three, and the
+// The package is also the one place that says what class a key under user.tink. is (ClassOf; the issue behind it is #306). There are two, and the
 // class is the prefix, so no consumer keeps a table of its own:
 //
-//   - A fact is written by a person in `config:` and declares something about the object: its role, a leg, an offer, the dns zone. No prefix; the short
-//     list is below, and it is the only one.
 //   - Intent is written by tink from the declaration, by `plan apply`, under IntentPrefix: what the stack says about the object (which stack it belongs
-//     to, what it publishes, which files are derived onto it, its copy policy).
+//     to, the address it was made for, what was applied to it, its copy policy).
 //   - An outcome is written by whatever ran an operation, under OutcomePrefix: what happened (the last copy, a failure, the hash of the triggers an exec
 //     saw, the command `tink run` was given, the helper's marker and status).
 //
-// Every consumer asks the one question: extras report a fact that is on an object and not declared, and never intent or an outcome; `tink export` keeps
-// facts and drops the other two; validation refuses intent and outcome in a declaration; a copy of a volume keeps the stamps of what the object IS and
-// drops what happened to the one it was copied from; and tink takes back an intent key that nothing derives any more. A new key picks its class by its
-// name (cmd/tink's classification test fails for one that has none).
+// Any other key is a person's, whatever its name, and tink does not judge it. Every consumer asks the one question: extras never report intent or an
+// outcome; `tink export` drops both; validation refuses both in a declaration; a copy of a volume keeps the stamps of what the object IS and drops what
+// happened to the one it was copied from; and tink takes back an intent key that nothing derives any more. A new key picks its class by its name
+// (cmd/tink's classification test fails for one that has none).
 package ownership
 
 import "strings"
@@ -91,24 +89,12 @@ func Address(kind, project, pool, name string) string {
 	return ""
 }
 
-// The facts: the keys a person writes under user.tink. in `config:`. It is the whole list. role and dns.zone are one key each; leg. and offer. own every
-// key under them (a leg per NIC; an offer's port, protocol and listen address).
-const (
-	RoleKey     = "user.tink.role"
-	LegPrefix   = "user.tink.leg."
-	OfferPrefix = "user.tink.offer."
-	DNSZoneKey  = "user.tink.dns.zone"
-)
-
 // Class is what a key under user.tink. is.
 type Class int
 
 const (
-	// Unclassified is every other key: Incus's own, a person's own (`user.note`), and one under user.tink. that is none of the three classes. tink does
-	// not judge it.
+	// Unclassified is every other key: Incus's own, a person's own (`user.note`), and one under user.tink. that is neither class. tink does not judge it.
 	Unclassified Class = iota
-	// Fact is a key a person declares.
-	Fact
 	// Intent is a key tink writes from the declaration.
 	Intent
 	// Outcome is a key written by what ran an operation.
@@ -117,8 +103,6 @@ const (
 
 func (c Class) String() string {
 	switch c {
-	case Fact:
-		return "fact"
 	case Intent:
 		return "intent"
 	case Outcome:
@@ -134,8 +118,6 @@ func ClassOf(key string) Class {
 		return Intent
 	case strings.HasPrefix(key, OutcomePrefix):
 		return Outcome
-	case key == RoleKey, key == DNSZoneKey, strings.HasPrefix(key, LegPrefix), strings.HasPrefix(key, OfferPrefix):
-		return Fact
 	}
 	return Unclassified
 }

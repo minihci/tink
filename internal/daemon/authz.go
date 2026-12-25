@@ -3,15 +3,14 @@ package daemon
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
-	"strings"
 
 	incus "github.com/lxc/incus/v7/client"
 	"github.com/lxc/incus/v7/shared/api"
 
 	"github.com/minihci/tink/internal/authz"
 	"github.com/minihci/tink/internal/backuprun"
+	"github.com/minihci/tink/internal/drift"
 	"github.com/minihci/tink/internal/helper"
 	"github.com/minihci/tink/internal/incusapi"
 	"github.com/minihci/tink/internal/resolve"
@@ -33,12 +32,8 @@ type AuthzOptions struct {
 	Identity string
 	// Status is the volume the daemon publishes its status on, or nil.
 	Status *authz.Volume
-	// Reconcile is whether the daemon reconciles the dns records (--reconcile-dns).
-	Reconcile bool
-	// Derived is whether it keeps the stamped derived files (--reconcile-derived).
-	Derived bool
 
-	// scope reads the server for what the daemon copies and where the dns helpers are; nil is the real read. A test seam.
+	// scope reads the server for what the daemon copies; nil is the real read. A test seam.
 	scope func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error)
 }
 
@@ -143,15 +138,16 @@ func (p AuthzPlan) Narrowed() bool {
 
 // HelperAuthz is the narrowing as a stack declares it (`authz: narrow` on a helper, resolve.HelperAuthz): the same plan and apply as `tink daemon authz`, with
 // the daemon's choices read from the helper on the server instead of given as flags.
-type HelperAuthz struct{}
+type HelperAuthz struct {
+	// scope is AuthzOptions.scope: a test seam.
+	scope func(incus.InstanceServer, AuthzOptions) (authz.Scope, []string, error)
+}
 
 var _ resolve.HelperAuthz = HelperAuthz{}
 
-// optionsFor says what the daemon h touches. Its status volume is the one its instance points at, in its own project; it reconciles the dns records when
-// the entrypoint it was installed with, or has since been given, says --reconcile-dns.
-func (HelperAuthz) optionsFor(server incus.InstanceServer, h helper.Found) (AuthzOptions, error) {
-	entry := strings.Fields(h.Config["oci.entrypoint"])
-	o := AuthzOptions{Server: server, Reconcile: slices.Contains(entry, "--reconcile-dns"), Derived: slices.Contains(entry, "--reconcile-derived")}
+// optionsFor says what the daemon h touches. Its status volume is the one its instance points at, in its own project.
+func (a HelperAuthz) optionsFor(server incus.InstanceServer, h helper.Found) (AuthzOptions, error) {
+	o := AuthzOptions{Server: server, scope: a.scope}
 	if h.StatusVolume != "" {
 		pool, name, err := helper.ParseStatusVolume(h.StatusVolume)
 		if err != nil {
@@ -185,6 +181,35 @@ func (a HelperAuthz) ApplyAuthz(server incus.InstanceServer, h helper.Found) err
 	return err
 }
 
+// Refresh rewrites the rules of a narrowed certificate after something changed what the daemon keeps: an apply that created an object, or deleted one. The
+// rules name each object a stack owns, so they are current only until the next object. It does nothing on a server that is not narrowed by a script of
+// tink's, and nothing when the server does not have exactly one helper to say where its status volume is. It reports whether it wrote.
+func (a HelperAuthz) Refresh(server incus.InstanceServer) (bool, error) {
+	srv, _, err := server.GetServer()
+	if err != nil {
+		return false, fmt.Errorf("reading the server config: %w", err)
+	}
+	if !authz.IsOurs(srv.Config[AuthzScriptletKey]) || srv.Config[AuthzRouteKey] != authzRoute {
+		return false, nil
+	}
+	found, err := helper.Find(server)
+	if err != nil {
+		return false, err
+	}
+	if len(found) != 1 {
+		return false, nil
+	}
+	o, err := a.optionsFor(server, found[0])
+	if err != nil {
+		return false, err
+	}
+	p, err := ApplyAuthz(o)
+	if err != nil {
+		return false, err
+	}
+	return !p.UpToDate, nil
+}
+
 // RemoveAuthz takes the narrow identity away: the route and the script, in one write. It only removes a script tink generated; a route to a script that is
 // not tink's is left, with an error that says so. It reports whether anything was removed.
 func RemoveAuthz(server incus.InstanceServer) (bool, error) {
@@ -210,11 +235,18 @@ func RemoveAuthz(server incus.InstanceServer) (bool, error) {
 	return true, incusapi.MergeServerConfig(server, nil, unset)
 }
 
-// scopeFromServer reads what the daemon touches: the volumes that carry a copy policy and the pools their restore points land in, and the dns helpers.
+// scopeFromServer reads what the daemon touches: the objects it keeps as applied, the volumes that carry a copy policy and the pools their restore
+// points land in.
 // A policy that cannot be read is not covered; it is said in the notes, because a copy that is refused later is a failure nobody asked for.
 func scopeFromServer(server incus.InstanceServer, o AuthzOptions) (authz.Scope, []string, error) {
-	sc := authz.Scope{Status: o.Status, Reconcile: o.Reconcile, Derived: o.Derived}
+	sc := authz.Scope{Status: o.Status}
 	var notes []string
+
+	kept, err := keptOn(drift.Incus{Connect: func() (incus.InstanceServer, error) { return server, nil }})
+	if err != nil {
+		return sc, nil, fmt.Errorf("reading what the stacks own: %w", err)
+	}
+	sc.Kept = kept
 
 	items, problems, err := backuprun.Discover(backuprun.ServerEngine{Server: server})
 	if err != nil {
@@ -230,15 +262,31 @@ func scopeFromServer(server incus.InstanceServer, o AuthzOptions) (authz.Scope, 
 		notes = append(notes, fmt.Sprintf("%s: its copy policy cannot be read, so it is not covered (%v)", label, perr))
 	}
 	sort.Strings(notes)
-
-	if o.Reconcile || o.Derived {
-		insts, err := server.GetInstancesAllProjects(api.InstanceTypeAny)
-		if err != nil {
-			return sc, nil, fmt.Errorf("listing the instances for the dns helpers and the derived files: %w", err)
-		}
-		sc, notes = instanceScope(sc, notes, insts, o)
-	}
 	return sc, notes, nil
+}
+
+// keptOn reads what the daemon keeps as applied: the objects a stack owns that carry an applied record, which is exactly what its comparison compares
+// (drift.Owned).
+func keptOn(s drift.Server) ([]authz.Object, error) {
+	owned, err := drift.Owned(s)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]authz.Object, len(owned))
+	for i, o := range owned {
+		out[i] = keptObject(o)
+	}
+	return out, nil
+}
+
+// keptObject names an object of the comparison as the rules name it. A network and a network ACL are the default project's: the comparison reads no
+// others.
+func keptObject(o drift.Object) authz.Object {
+	project := o.Project
+	if project == "" {
+		project = api.ProjectDefaultName
+	}
+	return authz.Object{Kind: o.Kind, Project: project, Pool: o.Pool, Name: o.Name}
 }
 
 // copiesOf turns the volumes with a copy policy into what the daemon is asked for on this server: the volume itself, and the pools of this server that its
@@ -265,60 +313,4 @@ func copiesOf(items []backuprun.Item) []authz.Copy {
 		out = append(out, authz.Copy{Source: authz.Volume{Project: project, Pool: pool, Name: it.Volume.Name}, TargetPools: targets})
 	}
 	return out
-}
-
-// derivedStampsOf decodes the derived-file stamps in an instance's config: the files it holds, whether any says restart, and the keys that could not be read.
-func derivedStampsOf(project, name string, cfg map[string]string) (files []resolve.DerivedFile, restart bool, bad []string) {
-	for k, v := range cfg {
-		if !strings.HasPrefix(k, resolve.DeriveStampPrefix) {
-			continue
-		}
-		f, err := resolve.DecodeDeriveStamp(project, name, k, v)
-		if err != nil {
-			bad = append(bad, k)
-			continue
-		}
-		files = append(files, f)
-		restart = restart || f.Restart
-	}
-	sort.Strings(bad)
-	return files, restart, bad
-}
-
-func sortInstances(in []authz.Instance) {
-	sort.Slice(in, func(i, j int) bool {
-		if in[i].Project != in[j].Project {
-			return in[i].Project < in[j].Project
-		}
-		return in[i].Name < in[j].Name
-	})
-}
-
-// instanceScope adds to sc the instances the daemon writes files on and restarts: the dns helpers for --reconcile-dns, and for --reconcile-derived every
-// instance that carries the stamp of a derived file (and, of those, the ones whose stamp says restart). A stamp that cannot be read does not cover its
-// instance, and is said in the notes.
-func instanceScope(sc authz.Scope, notes []string, insts []api.Instance, o AuthzOptions) (authz.Scope, []string) {
-	for _, in := range insts {
-		at := authz.Instance{Project: in.Project, Name: in.Name}
-		if o.Reconcile && strings.TrimSpace(in.Config[resolve.RoleKey]) == "dns" {
-			sc.DNS = append(sc.DNS, at)
-		}
-		if o.Derived {
-			files, restart, bad := derivedStampsOf(in.Project, in.Name, in.Config)
-			if len(files) > 0 {
-				sc.Files = append(sc.Files, at)
-			}
-			if restart {
-				sc.Restart = append(sc.Restart, at)
-			}
-			for _, key := range bad {
-				notes = append(notes, fmt.Sprintf("%s/%s: the stamp %s cannot be read, so it does not cover that instance", in.Project, in.Name, key))
-			}
-		}
-	}
-	sortInstances(sc.DNS)
-	sortInstances(sc.Files)
-	sortInstances(sc.Restart)
-	sort.Strings(notes)
-	return sc, notes
 }

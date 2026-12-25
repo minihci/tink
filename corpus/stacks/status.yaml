@@ -1,0 +1,53 @@
+# The stack "status": Uptime Kuma. Imported from the project's compose file with `tink compose import`; the lines marked "server:" were
+# written by hand (blog.yaml says what each is for).
+kind: stack
+name: status
+project: corpus-status                    # server: a project of its own
+---
+kind: project                             # server
+name: corpus-status
+config:
+  features.profiles: "false"
+---
+kind: network-acl                         # server: the ACL on the stack's bridge (blog.yaml says what it does)
+name: status-acl
+description: nothing reaches the status stack's app over the bridge, and it calls nobody
+ingress: []
+egress: []
+---
+kind: network                             # server: a bridge of the stack's own
+name: status0
+description: the status stack's bridge
+config:
+  ipv4.address: auto                      # Incus picks the subnet
+  ipv4.nat: "true"
+  ipv6.address: none
+  security.acls: status-acl
+  security.acls.default.ingress.action: reject
+  security.acls.default.egress.action: reject
+---
+kind: storage-volume
+name: uptime-kuma-data
+pool: default
+backup:                                   # server
+  none: "a throwaway fixture"
+---
+kind: instance
+name: uptime-kuma
+image: louislam/uptime-kuma:2
+profiles:
+  - default
+config:
+  boot.autorestart: "true"
+  boot.autostart: "true"
+devices:
+  eth0: {type: nic, name: eth0, network: status0}        # server
+  proxy0:
+    type: proxy
+    connect: tcp:127.0.0.1:3001
+    listen: tcp:127.0.0.1:3001            # server: the loopback address only
+  volume0:
+    type: disk
+    path: /app/data
+    pool: default
+    source: uptime-kuma-data

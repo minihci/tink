@@ -47,9 +47,9 @@ func ApplyPrepared(ctx context.Context, server incus.InstanceServer, resources [
 		opts.env = newImageEnv(opts.Offline)
 	}
 	opts = opts.withTargets(resources).WithContext(ctx)
-	return applyLevels(ctx, levels, func(r Resource, note func(string, ...any)) (outcome, error) {
+	return applyLevelsReporting(ctx, levels, func(r Resource, note func(string, ...any)) (outcome, error) {
 		return applyOne(server, r, opts, note)
-	})
+	}, opts.progress)
 }
 
 type applyFunc func(r Resource, note func(string, ...any)) (outcome, error)
@@ -57,13 +57,24 @@ type applyFunc func(r Resource, note func(string, ...any)) (outcome, error)
 // applyLevels is the apply loop without the daemon, so the blocked-propagation
 // and exit-status rules can be tested.
 func applyLevels(ctx context.Context, levels [][]Resource, do applyFunc) ([]string, error) {
+	return applyLevelsReporting(ctx, levels, do, nil)
+}
+
+// applyLevelsReporting is applyLevels with every line also handed to progress as it is known (#318): the result of a resource when it has one, and
+// not when the whole apply has ended. The lines it returns are the same ones, in the same order. progress may be nil. It is called with a lock held,
+// one line at a time, so what it writes to is never written to by two resources at once.
+func applyLevelsReporting(ctx context.Context, levels [][]Resource, do applyFunc, progress func(line string)) ([]string, error) {
 	var notes []string
 	var mu sync.Mutex
-	note := func(format string, args ...any) {
+	emit := func(line string) {
 		mu.Lock()
-		notes = append(notes, fmt.Sprintf(format, args...))
+		notes = append(notes, line)
+		if progress != nil {
+			progress(line)
+		}
 		mu.Unlock()
 	}
+	note := func(format string, args ...any) { emit(fmt.Sprintf(format, args...)) }
 
 	var converged, changed, blocked, deferred int
 	var interrupted bool
@@ -84,7 +95,7 @@ func applyLevels(ctx context.Context, levels [][]Resource, do applyFunc) ([]stri
 	for _, level := range levels {
 		if err := ctx.Err(); err != nil {
 			interrupted = true
-			notes = append(notes, summary(0))
+			emit(summary(0))
 			return notes, fmt.Errorf("apply interrupted: %w", err)
 		}
 		outs := make([]outcome, len(level))
@@ -134,18 +145,18 @@ func applyLevels(ctx context.Context, levels [][]Resource, do applyFunc) ([]stri
 					// printed after the notes, and say what that means for the rest of the apply.
 					var te *incusapi.TimeoutError
 					if errors.As(err, &te) {
-						notes = append(notes, fmt.Sprintf("%s/%s: OUTCOME UNKNOWN: the server did not answer within %s and tink stopped waiting, without cancelling; "+
+						emit(fmt.Sprintf("%s/%s: OUTCOME UNKNOWN: the server did not answer within %s and tink stopped waiting, without cancelling; "+
 							"it may be done, still running, or about to finish. Nothing that depends on it was started and no later level was applied. "+
 							"Run `tink plan` to see what the server reached", level[i].Kind, level[i].Name, te.After))
 					}
 				}
 			}
-			notes = append(notes, summary(failed))
+			emit(summary(failed))
 			return notes, errors.Join(failures...)
 		}
 	}
 
-	notes = append(notes, summary(0))
+	emit(summary(0))
 	if blocked > 0 {
 		return notes, &NotConvergedError{Blocked: blocked}
 	}
@@ -202,14 +213,28 @@ func applyOne(server incus.InstanceServer, r Resource, opts PlanOptions, note fu
 		var first firstStartOutcome
 		env := volumeEnv{ctx: opts.ctx, targets: opts.targets, stack: opts.stack, firstStart: opts.firstStart, profiles: opts.profiles, opTimeout: opts.opTimeout,
 			helperAuthz: opts.helperAuthz, report: func(_ string, o firstStartOutcome) { first = o }}
-		if err := createOne(server, r, env); err != nil {
+		create := func() error { return createOne(server, r, env) }
+		if r.Kind == KindInstance {
+			// the one step of an ordinary apply that can take minutes without a word: the server fetches the image before it answers
+			what := fmt.Sprintf("%s/%s: creating", r.Kind, r.Name)
+			if r.Image != "" {
+				what += " from " + r.Image + " (the server fetches the image first when it does not have it)"
+			}
+			step := create
+			create = func() error { return opts.slowStep(what, fmt.Sprintf("%s/%s: still creating", r.Kind, r.Name), step) }
+		}
+		if err := create(); err != nil {
 			return outConverged, err
 		}
 		if r.Kind == KindExec {
 			note("%s/%s: ran %v", r.Kind, r.Name, r.Command)
 			return outChanged, nil
 		}
-		note("%s/%s: created", r.Kind, r.Name)
+		if r.declaredStopped() {
+			note("%s/%s: created and not started (state: stopped)", r.Kind, r.Name)
+		} else {
+			note("%s/%s: created", r.Kind, r.Name)
+		}
 		fileNotes()
 		for _, line := range first.lines(r.Name) {
 			note("%s", line)
@@ -238,7 +263,7 @@ func applyOne(server incus.InstanceServer, r Resource, opts PlanOptions, note fu
 			return outConverged, err
 		}
 		defer unlockRebuild()
-		ops := incusRebuildOps{server: scopedServer(server, r), env: opts.env, opTimeout: opts.opTimeout, stack: opts.stack}
+		ops := incusRebuildOps{server: scopedServer(server, r), env: opts.env, opTimeout: opts.opTimeout, stack: opts.stack, project: r.Project}
 		if err := runRebuild(ctx, ops, r, time.Now, note); err != nil {
 			return outConverged, err
 		}
@@ -255,4 +280,57 @@ func changesEnvironment(changes []string) bool {
 		}
 	}
 	return false
+}
+
+// WithProgress has an apply hand each line to say as it is known, and not only in the list it returns at the end (#318). say is called with one
+// line at a time, never by two resources at once.
+func (o PlanOptions) WithProgress(say func(line string)) PlanOptions {
+	o.progress = say
+	return o
+}
+
+// defaultTick is how often a slow step says it is still going.
+const defaultTick = 30 * time.Second
+
+// slowStep runs a step that can take minutes, saying so to whoever listens to the apply's progress: started when it starts, and still (with the time
+// so far) every tick while it runs. These lines are only for a person watching: they are not results, and are not in the list an apply returns. With
+// no listener it is the step and nothing else.
+func (o PlanOptions) slowStep(started, still string, step func() error) error {
+	if o.progress == nil {
+		return step()
+	}
+	var mu sync.Mutex
+	done := false
+	say := func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if !done {
+			o.progress(line)
+		}
+	}
+	say(started)
+	tick := o.tick
+	if tick <= 0 {
+		tick = defaultTick
+	}
+	begun := time.Now()
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(tick)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				say(fmt.Sprintf("%s (%s so far)", still, time.Since(begun).Round(time.Second)))
+			}
+		}
+	}()
+	err := step()
+	close(stop)
+	mu.Lock()
+	done = true
+	mu.Unlock()
+	return err
 }

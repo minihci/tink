@@ -19,7 +19,7 @@ type stackFlags struct {
 func (f *stackFlags) bind(cmd *cobra.Command) {
 	pf := cmd.PersistentFlags()
 	pf.StringVar(&f.socket, "socket", "", "Incus daemon unix socket path (default: Incus's own resolution)")
-	pf.BoolVar(&f.offline, "offline", false, "do not consult OCI registries; images that cannot then be verified are blocked under on_image_change: rebuild and only warned about otherwise")
+	pf.BoolVar(&f.offline, "offline", false, "do not consult OCI registries; images that cannot then be verified are blocked under update: rebuild and only warned about otherwise")
 	pf.StringVar(&f.secrets.store, "secrets", "", "the secret store (default: secrets.yaml beside the first stack file)")
 	pf.StringVar(&f.secrets.identity, "identity", "", "age identity file that decrypts it (default: $TINK_AGE_IDENTITY, else ~/.config/tink/identity.txt)")
 }

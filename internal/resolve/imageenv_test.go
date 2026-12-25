@@ -26,7 +26,7 @@ func envAs(remoteName, host string) *imageEnv {
 func TestTheDriftCheckAsksForTheServersArchitectureNotTheClients(t *testing.T) {
 	host := newRegistry(t, nil)
 	imgs, _ := pushIndex(t, host, "team/app:1", "amd64", "arm64")
-	built := want(t, imgs["amd64"]).Fingerprint
+	built := want(t, imgs["amd64"]).Earlier
 	instance := map[string]string{"image.id": "team/app:1", "image.description": host + "/team/app (OCI)", "volatile.base_image": built}
 	res := Resource{Kind: KindInstance, Name: "app", Image: "mirror:team/app:1"}
 
@@ -47,7 +47,7 @@ func TestAMovedTagIsDriftAndAnUnmovedOneIsNot(t *testing.T) {
 	first, _ := pushIndex(t, host, "team/app:1", "amd64")
 	instance := func() *api.Instance {
 		return &api.Instance{InstancePut: api.InstancePut{Config: map[string]string{
-			"image.id": "team/app:1", "image.description": host + "/team/app (OCI)", "volatile.base_image": want(t, first["amd64"]).Fingerprint,
+			"image.id": "team/app:1", "image.description": host + "/team/app (OCI)", "volatile.base_image": want(t, first["amd64"]).Earlier,
 		}}}
 	}
 	if c := envFor(host).checkInstance(srv, instance(), res); len(c.Drift) != 0 || len(c.Unverified) != 0 {

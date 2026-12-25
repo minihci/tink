@@ -10,19 +10,43 @@ import (
 	"github.com/minihci/tink/internal/compose"
 )
 
+// newComposeCmd is `tink compose`: what tink does with a compose file. Today that is one thing, import.
+func newComposeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "compose",
+		Short: "Work with a compose file",
+		Long: `compose holds what tink does with a compose file. "tink compose import" writes a stack from one, once;
+tink never reads the compose file again.`,
+	}
+	cmd.AddCommand(newImportCmd())
+	return cmd
+}
+
+// newOldImportCmd answers the name the importer had before 0.3. It is not a second way in: it stops and says where the command is now.
+func newOldImportCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:                "import",
+		Hidden:             true,
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("`tink import` is now `tink compose import`, with the same arguments (see docs/removals/file-format.md)")
+		},
+	}
+}
+
 func newImportCmd() *cobra.Command {
 	var opts compose.Options
 
 	cmd := &cobra.Command{
 		Use:   "import [flags] COMPOSE-FILE",
 		Short: "Write a stack from a compose file, once",
-		Long: `import reads a compose file, the install instructions most self-hosted projects publish, and writes the
+		Long: `compose import reads a compose file, the install instructions most self-hosted projects publish, and writes the
 stack that describes the same app to stdout. It is "tink run" for a compose file: the translation of ports, volumes,
 environment, restart and user is the same one, so a port means the same thing in both.
 
 What it writes is a starting point for you to keep and edit. Nothing reads the compose file again.
-It carries what the compose file says about the app and nothing about your site: no network, address, project,
-published name or backup policy. A comment marks each volume's missing backup answer; "tink plan" warns until you give one.
+It carries what the compose file says about the app and nothing about your server: no network, address, project
+or backup policy. A comment marks each volume's missing backup answer; "tink plan" warns until you give one.
 
 It supports the keys the install instructions of popular projects use (image, restart, volumes, ports, environment,
 env_file, depends_on, user, entrypoint, privileged, devices, tmpfs, shm_size) and refuses the rest, naming the key and

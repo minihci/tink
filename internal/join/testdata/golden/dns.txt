@@ -1,2 +1,0 @@
-192.0.2.231 whoami.home.example.org
-192.0.2.231 whoami-admin.home.example.org

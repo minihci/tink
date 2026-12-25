@@ -108,7 +108,7 @@ func planPlacedFile(s incus.InstanceServer, f Resource) (PlannedResource, error)
 		if err != nil {
 			return PlannedResource{}, err
 		}
-		return guardDerived(f, p, p.liveContent), nil
+		return p, nil
 	case withheld:
 		return PlannedResource{Resource: f, Action: ActionDeferred, Findings: []finding.Finding{finding.Warnf(reasonFileDeferred, "", "%s", t.withheldWarning(f))}}, nil
 	}
@@ -116,7 +116,7 @@ func planPlacedFile(s incus.InstanceServer, f Resource) (PlannedResource, error)
 	if err != nil {
 		return PlannedResource{}, err
 	}
-	return guardDerived(f, p, p.liveContent), nil
+	return p, nil
 }
 
 // planVolumeFile is planFile against the volume's copy of the file.

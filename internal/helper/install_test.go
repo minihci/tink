@@ -3,6 +3,7 @@ package helper
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -170,8 +171,23 @@ func (h *fakeHost) CreateInstanceFile(_, path string, args incus.InstanceFileArg
 	return nil
 }
 
+// GetInstanceFile reads back what was pushed (the installed binary, which an upgrade keeps a copy of).
+func (h *fakeHost) GetInstanceFile(_, path string) (io.ReadCloser, *incus.InstanceFileResponse, error) {
+	c, ok := h.files[path]
+	if !ok {
+		return nil, nil, notFound
+	}
+	return io.NopCloser(strings.NewReader(c)), &incus.InstanceFileResponse{Type: "file"}, nil
+}
+
+// The helper of this fake has no console log.
+func (h *fakeHost) GetInstanceConsoleLog(string, *incus.InstanceConsoleLogArgs) (io.ReadCloser, error) {
+	return nil, notFound
+}
+
 func (h *fakeHost) DeleteInstanceFile(_, path string) error {
 	h.log = append(h.log, "delete file "+path)
+	delete(h.files, path)
 	return nil
 }
 
@@ -908,8 +924,14 @@ func TestUpgradeDrainsFirstThenReplacesThenLiftsTheDrain(t *testing.T) {
 	if h.files["/usr/local/bin/tink"] != "ELF-/tmp/new-tink" {
 		t.Errorf("the new binary: %q", h.files["/usr/local/bin/tink"])
 	}
-	if h.tokens != 0 || len(h.execs) != 0 || len(h.certs) != 1 {
-		t.Errorf("an upgrade does not enrol again: the key and certificate are on the config volume it never touches (%d tokens, %d execs, %d certs)", h.tokens, len(h.execs), len(h.certs))
+	enrolments := 0
+	for _, e := range h.execs {
+		if contains(e.command, "remote") { // the only execs of an upgrade are the trial of the new binary
+			enrolments++
+		}
+	}
+	if h.tokens != 0 || enrolments != 0 || len(h.certs) != 1 {
+		t.Errorf("an upgrade does not enrol again: the key and certificate are on the config volume it never touches (%d tokens, %d enrolments, %d certs)", h.tokens, enrolments, len(h.certs))
 	}
 	if !strings.Contains(out.String(), "waiting for 1 running job(s)") || !strings.Contains(out.String(), "drained: nothing is running (2 queued") {
 		t.Errorf("%s", out.String())
